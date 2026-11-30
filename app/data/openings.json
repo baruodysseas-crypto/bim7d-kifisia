@@ -903,6 +903,74 @@
 "U": 1.6,
 "sched_area": null,
 "source": "aorofos.dxf"
+},
+{
+"storey": "first",
+"type": "window",
+"n": [
+0,
+-1
+],
+"line": 8.15,
+"c": 7.8,
+"w": 0.9,
+"h": 2.6,
+"sill": 0.05,
+"sched_id": null,
+"U": 1.6,
+"sched_area": null,
+"source": "Αρχιτεκτονικα.dxf (κλιμακοστάσιο)"
+},
+{
+"storey": "first",
+"type": "window",
+"n": [
+0,
+-1
+],
+"line": 8.15,
+"c": 10.5,
+"w": 0.9,
+"h": 2.6,
+"sill": 0.05,
+"sched_id": null,
+"U": 1.6,
+"sched_area": null,
+"source": "Αρχιτεκτονικα.dxf (κλιμακοστάσιο)"
+},
+{
+"storey": "second",
+"type": "window",
+"n": [
+0,
+-1
+],
+"line": 8.15,
+"c": 7.8,
+"w": 0.9,
+"h": 2.6,
+"sill": 0.05,
+"sched_id": null,
+"U": 1.6,
+"sched_area": null,
+"source": "Αρχιτεκτονικα.dxf (κλιμακοστάσιο)"
+},
+{
+"storey": "second",
+"type": "window",
+"n": [
+0,
+-1
+],
+"line": 8.15,
+"c": 10.5,
+"w": 0.9,
+"h": 2.6,
+"sill": 0.05,
+"sched_id": null,
+"U": 1.6,
+"sched_area": null,
+"source": "Αρχιτεκτονικα.dxf (κλιμακοστάσιο)"
 }
 ],
 "doors": {

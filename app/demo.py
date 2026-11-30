@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 39
+DEMO_REV = 40
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -56,9 +56,10 @@ def _sym(rects):
 G = {
     "basement": _sym([(0, 0, 1.5, 15.55), (1.5, 0, 7.25, 20.35)]) + [(7.25, 0, 11.05, 16.65)],            # 343.9 m2 (330.27 + 13.68)
     "ground": _sym([(0, 5.25, 1.5, 15.55), (1.5, 5.25, 7.25, 20.35)]) + [(7.25, 6.85, 11.05, 16.65)],     # 241.79 m2
-    # first floor (one flat): the hall behind the core reaches the back wall at y 14.45 with the glass door to the terrace (DXF);
-    # the area sheet of the permit gives 167.31 m2 (core to 13.35), the DXF plan 171.49 m2
-    "first": _sym([(0, 6.90, 1.5, 13.10), (1.5, 6.90, 7.25, 17.70)]) + [(7.25, 6.90, 11.05, 14.45)],      # 171.49 m2
+    # first floor (one flat): the stairwell front wall stands at y 8.15 (glass strips each side of the timber panel, A.03), with the
+    # roof terrace (ΔΩΜΑ) in front of it; behind the core the hall reaches the back wall at 14.45 with the glass door to the terrace.
+    # Area sheet 167.31 m2, plan 166.74 m2
+    "first": _sym([(0, 6.90, 1.5, 13.10), (1.5, 6.90, 7.25, 17.70)]) + [(7.25, 8.15, 11.05, 14.45)],      # 166.74 m2 (A.03: stairwell front at 8.15)
     # second floor: the common hall (ΚΛΙΜΑΚΟΣΤΑΣΙΟ) with the two entrances runs from its front wall at y 8.15 to the back of the core
     # at 13.10; in front of it the roof terrace (ΔΩΜΑ) (Αρχιτεκτονικα.dxf). Area sheet 186.11 m2, plan 185.54 m2
     "second": _sym([(0, 5.25, 1.5, 13.10), (1.5, 5.25, 7.25, 17.70)]) + [(7.25, 8.15, 11.05, 13.10)],     # 185.54 m2
@@ -525,9 +526,9 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         add(f"Lift landing door {st}", "furniture_liftdoor", _box_mesh(xm - 0.45, y0 - 0.03, z, xm + 0.45, y0 + 0.03, z + 2.05), lift=True, color="#b7bfc6")
     # --- facade finishes of the Rhino model (renders): timber cladding of the stairwell front, eaves band with timber louvres
     zt, (z_e, _zr, _) = L["attic"], _roof_geometry()
-    add("Timber cladding core front ground-second", "pergola", _box_mesh(8.25, 6.80, L["ground"], 10.05, 6.84, L["second"]), color="#8c6038",
-        tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
-    add("Timber cladding core front second-attic", "pergola", _box_mesh(8.25, 7.96, L["second"], 10.05, 8.00, zt + CORE_ROOF_DZ), color="#8c6038",
+    # the timber panel between the two glass strips of the stairwell front (y 8.00–8.20 of A.03/A.04), from the 1st-floor slab up to
+    # the roof of the stairwell; on the ground floor the entrance door itself is the timber part
+    add("Timber cladding core front first-attic", "pergola", _box_mesh(8.25, 7.96, L["first"] - SLAB_T, 10.05, 8.00, zt + CORE_ROOF_DZ), color="#8c6038",
         tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
     # dark slat fence between the entrance path and the east yard (renders): 40x40 slats every 10 cm, 1.60 m high
     slats_f = [_box_mesh(11.03, y, L["ground"], 11.07, y + 0.04, L["ground"] + 1.60) for y in np.arange(1.30, 5.20, 0.10)]
