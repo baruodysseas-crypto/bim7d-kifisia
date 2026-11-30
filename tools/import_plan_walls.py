@@ -114,6 +114,24 @@ def deck_items(doc, X0, Y0, region=(-3, 1, 22, 23)):
     return {"deck": deck, "planters": planters, "posts": posts, "glass": glass}
 
 
+def louvres(doc, X0, Y0, region=(-3, 12, 22, 23)):
+    """Timber louvre slats of the attic canopy (thin ANSI37 strips, layer 254), as rectangles."""
+    from shapely.geometry import Polygon
+    out = []
+    for e in doc.modelspace().query("HATCH"):
+        if e.dxf.layer != "254":
+            continue
+        for path in e.paths:
+            pts = [(v[0] - X0, v[1] - Y0) for v in path.vertices] if hasattr(path, "vertices") else \
+                  [(ed.start[0] - X0, ed.start[1] - Y0) for ed in path.edges if hasattr(ed, "start")]
+            if len(pts) < 3 or not all(region[0] < x < region[2] and region[1] < y < region[3] for x, y in pts):
+                continue
+            x0, y0, x1, y1 = Polygon(pts).buffer(0).bounds
+            if min(x1 - x0, y1 - y0) < 0.12 and max(x1 - x0, y1 - y0) > 0.8:
+                out.append([round(v, 3) for v in (x0, y0, x1, y1)])
+    return out
+
+
 def main(path):
     segs, cols = load(path)
     doc = ezdxf.readfile(path)
@@ -123,6 +141,9 @@ def main(path):
         out["storeys"][st] = {"offset": [round(X0, 4), round(Y0, 4)], "walls": wall_rects(segs, X0, Y0)}
         if st in ("first", "second"):
             out["storeys"][st].update(deck_items(doc, X0, Y0))
+        elif st == "attic":                                   # roof terraces: only their glass and the louvres of the canopy
+            dk = deck_items(doc, X0, Y0)                      # (the plants and floors drawn there belong to the storeys below)
+            out["storeys"][st].update(glass=dk["glass"], louvres=louvres(doc, X0, Y0))
     dst = Path(__file__).resolve().parents[1] / "app" / "data" / "plan_walls.json"
     dst.write_text(json.dumps(out, ensure_ascii=False, indent=0), encoding="utf-8")
     print({k: len(v["walls"]) for k, v in out["storeys"].items()}, "→", dst)

@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 40
+DEMO_REV = 41
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -551,6 +551,27 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     add("Window stairwell attic", "window_attic", _box_mesh(8.25, 8.07, za + 0.10, 10.05, 8.13, zr - SLAB_T - 0.10), color="#9fc3d6")
     add("Stairwell wall back attic", "wall_attic", _box_mesh(7.25, 12.85, za - SLAB_T, 11.05, 13.10, zr - SLAB_T))
     add("Roof slab stairwell", "slab_attic", _box_mesh(7.00, 8.00, zr - SLAB_T, 11.30, 13.10, zr), color="#f3f3f1")
+
+    # --- roof terraces of the attic (A.05): glass balustrade round them, and the canopy (ΠΕΡΙΓΡΑΜΜΑ ΣΤΕΓΑΣΤΡΟΥ) that the attic floor
+    # throws out over the 2nd-floor balconies at the side and the back, with timber louvre panels (layer 254 of the plan)
+    att = json.loads((DATA / "plan_walls.json").read_text(encoding="utf-8"))["storeys"].get("attic", {}) if (DATA / "plan_walls.json").exists() else {}
+    for g in att.get("glass", []):
+        add("Glass balustrade attic", "railing_attic", _slab_mesh(Polygon(g).buffer(0), za, za + 1.05))
+    lv = [tuple(r) for r in att.get("louvres", [])]
+    if lv:
+        panels = unary_union([sbox(*r).buffer(0.06, join_style=2) for r in lv]).buffer(-0.04, join_style=2)
+        for side in (1, -1):
+            mx = (lambda a, b: (a, b)) if side == 1 else (lambda a, b: (W - b, W - a))
+            xa, xb = mx(0.0, 1.48)
+            xc, xd = mx(0.0, 7.25)
+            canopy = unary_union([sbox(xa, 13.10, xb, 19.30), sbox(xc, 17.72, xd, 19.30)])
+            holes_c = canopy.intersection(panels)
+            add(f"Canopy attic {'west' if side == 1 else 'east'}", "slab_attic", _slab_mesh(canopy.difference(holes_c), za - SLAB_T, za), color="#f3f3f1")
+            sl = [r for r in lv if canopy.contains(sbox(*r).centroid)]
+            if sl:
+                add(f"Canopy louvres attic {'west' if side == 1 else 'east'}", "pergola",
+                    trimesh.util.concatenate([_box_mesh(r[0], r[1], za - SLAB_T + 0.04, r[2], r[3], za - 0.03) for r in sl]),
+                    color="#8c6038", tex="wood_planks", tex_m=1.2, measure="face", landscape="wood_cladding_m2")
 
     # --- internal stairs of the 2nd-floor flats up to their attic (Αρχιτεκτονικα.dxf: 17 risers, U with winders)
     for side, nm in ((1, "Δ4"), (-1, "Δ5")):
