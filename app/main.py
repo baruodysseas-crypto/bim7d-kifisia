@@ -237,7 +237,7 @@ def elements(pid: str, kind: str | None = None, storey: str | None = None, limit
             "volume_m3": e["qty"].get("volume_m3"), "area_m2": e["qty"].get("face_area_m2") or e["qty"].get("area_m2") or e["qty"].get("plan_area_m2"),
             "length_m": e["qty"].get("length_m"), "height_m": e["qty"].get("height_m"), "color": (e.get("props") or {}).get("color"),
              "tex": (e.get("props") or {}).get("tex"), "tex_m": (e.get("props") or {}).get("tex_m"),
-             "tint": (e.get("props") or {}).get("tint")} for e in els[:limit]]
+             "tint": (e.get("props") or {}).get("tint"), "light": (e.get("props") or {}).get("light")} for e in els[:limit]]
     return {"count": len(els), "elements": out, "kinds": ingest.KINDS}
 
 

@@ -1,6 +1,13 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 export const KIND_COLORS = { footing: "#8d8d8d", slab: "#b9b9b9", column: "#9a9a9a", beam: "#a8a8a8", wall: "#e6dccb", window: "#7fb5d6", door: "#8a5a3c", roof: "#c8c0b4", stair: "#d4a24c",
   railing: "#9fd0e6", pergola: "#8b5e3c", fence: "#3b3b3b", vegetation: "#4f8f3a", furniture: "#a47c55", site: "#c9d6b0", other: "#c0c0c0" };
@@ -26,6 +33,10 @@ export class Viewer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // photographic look: filmic tone mapping, soft image-based light from a studio environment (reflections in the glass)
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 0.66;
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; this.scene.environmentIntensity = 0.25;
     // calm navigation: soft inertia, slower rotation, zoom towards the cursor, no camera below the ground
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.09, rotateSpeed: 0.55, zoomSpeed: 0.7, panSpeed: 0.7, zoomToCursor: true, screenSpacePanning: true,
@@ -35,11 +46,36 @@ export class Viewer {
     this.U = { uG: { value: new THREE.Vector2() }, uAmp: { value: new THREE.Vector2() }, uProfY: { value: new Float32Array(16) }, uProfV: { value: new Float32Array(16) }, uProfN: { value: 0 } };   // earthquake shaking (damage animation)
     this.beforeRender = null; this.afterRender = null; this.anim = null; this._fly = null;
     this.meshes = []; this.byId = new Map(); this.elMap = {}; this.storeys = []; this.mode = "type"; this.data = null; this.sel = null;
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a93a0, 0.95));
-    const d = new THREE.DirectionalLight(0xffffff, 1.35); d.position.set(60, 90, 40); d.castShadow = true;
-    d.shadow.mapSize.set(2048, 2048); d.shadow.bias = -0.0006; d.shadow.normalBias = 0.05; d.shadow.radius = 3;
+    this.hemi = new THREE.HemisphereLight(0xdfeaff, 0x8a8577, 0.45); this.scene.add(this.hemi);
+    const d = new THREE.DirectionalLight(0xfff0dc, 2.3); d.position.set(60, 90, 40); d.castShadow = true;
+    d.shadow.mapSize.set(4096, 4096); d.shadow.bias = -0.0006; d.shadow.normalBias = 0.05; d.shadow.radius = 3;
     this.sun = d; this.scene.add(d); this.scene.add(d.target);
-    const d2 = new THREE.DirectionalLight(0xffffff, 0.3); d2.position.set(-50, 30, -60); this.scene.add(d2);
+    const d2 = new THREE.DirectionalLight(0xdfe8ff, 0.35); d2.position.set(-50, 30, -60); this.scene.add(d2); this.fill = d2;
+    // sky dome (gradient) that follows the camera, with stars for the night view
+    this.skyU = { top: { value: new THREE.Color(0x6f9fd8) }, hor: { value: new THREE.Color(0xd3e0ee) }, bot: { value: new THREE.Color(0xd9dccf) } };
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({ uniforms: this.skyU, side: THREE.BackSide, depthWrite: false, fog: false,
+      vertexShader: "varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: "uniform vec3 top; uniform vec3 hor; uniform vec3 bot; varying vec3 vP; void main(){ float h = normalize(vP).y; vec3 c = h > 0.0 ? mix(hor, top, pow(h, 0.6)) : mix(hor, bot, pow(-h, 0.5)); gl_FragColor = vec4(c, 1.0); }" }));
+    this.sky.renderOrder = -10; this.sky.frustumCulled = false; this.scene.add(this.sky);
+    const sp = new Float32Array(1800 * 3);
+    for (let i = 0; i < 1800; i++) { const u = Math.random() * 2 * Math.PI, v = Math.acos(1 - Math.random() * 0.95); sp.set([Math.sin(v) * Math.cos(u) * 0.98, Math.cos(v) * 0.98, Math.sin(v) * Math.sin(u) * 0.98], i * 3); }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }));
+    this.stars.visible = false; this.stars.frustumCulled = false; this.sky.add(this.stars);
+    // post-processing: ambient occlusion (contact shadows in the corners), bloom of the lamps at night, tone mapping
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }));
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.gtao = new GTAOPass(this.scene, this.camera, 4, 4);
+    this.gtao.blendIntensity = 0.9;
+    this.gtao.normalMaterial.flatShading = true; this.gtao.normalMaterial.side = THREE.DoubleSide;   // the model carries no vertex normals
+    const ov = this.gtao.overrideVisibility.bind(this.gtao);          // the sky dome is no surface: keep it out of the AO depth/normals
+    this.gtao.overrideVisibility = () => { ov(); this.sky.visible = false; };
+    this.gtao.updateGtaoMaterial({ radius: 0.8, distanceExponent: 1.5, thickness: 1.0, scale: 1.0, samples: 12 });
+    this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
+    this.composer.addPass(this.gtao);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.75, 0.45, 0.92); this.bloom.enabled = false; this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.ao = true; this.night = false; this.nightLights = null;
     // no line grid (a dense grid shimmers when the camera moves): an invisible ground that only receives the shadows
     this.grid = new THREE.Mesh(new THREE.CircleGeometry(1, 72), new THREE.ShadowMaterial({ opacity: 0.16 }));
     this.grid.rotation.x = -Math.PI / 2; this.grid.receiveShadow = true; this.scene.add(this.grid);
@@ -58,7 +94,10 @@ export class Viewer {
       this._stepFly(dt);
       this.controls.update();
       this._fitDepth();
-      this.renderer.render(this.scene, this.camera);
+      this.sky.position.copy(this.camera.position); this.sky.scale.setScalar(this.camera.far * 0.85);
+      // AO needs the unclipped, still geometry: off with a section cut or while an animation moves the building
+      this.gtao.enabled = this.ao && this.clip.constant > 1e3 && !this.beforeRender;
+      this.composer.render(dt);
       if (this.afterRender) this.afterRender();
     };
     requestAnimationFrame(loop);
@@ -99,10 +138,11 @@ export class Viewer {
     this.flyTo(c.clone().add(dir.multiplyScalar(r * 1.6)), c, 800);
   }
   attach(host) { this.host = host; host.replaceChildren(this.renderer.domElement); this.resize(); }
-  resize() { if (!this.host) return; const w = this.host.clientWidth || 600, h = this.host.clientHeight || 400; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  resize() { if (!this.host) return; const w = this.host.clientWidth || 600, h = this.host.clientHeight || 400; this.renderer.setSize(w, h, false); this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
 
   async load(url, elMap, storeys) {
     this.elMap = elMap; this.storeys = storeys;
+    if (this.nightLights) { this.scene.remove(this.nightLights); this.nightLights = null; }
     if (this.root) { this.scene.remove(this.root); this.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
     const gltf = await new GLTFLoader().loadAsync(url);
     this.root = gltf.scene; this.scene.add(this.root);
@@ -118,12 +158,17 @@ export class Viewer {
       // and within the same kind a fixed per-element order decides; so coplanar faces never flicker or "bleed" into each other
       const pri = (DEPTH_PRI[kind] ?? 2) + ((n0++ % 4) * 0.15);
       const glass = isGlass(id ? elMap[id] : null);
-      o.material = new THREE.MeshStandardMaterial({ color: KIND_COLORS[kind] || "#c0c0c0", roughness: glass ? 0.15 : 0.85, metalness: glass ? 0.1 : 0.02, flatShading: true, side: THREE.DoubleSide, clippingPlanes: [this.clip],
+      o.material = new THREE.MeshStandardMaterial({ color: KIND_COLORS[kind] || "#c0c0c0", roughness: glass ? 0.04 : (kind === "fence" || kind === "door" ? 0.55 : 0.85), metalness: glass ? 0.0 : (kind === "fence" ? 0.35 : 0.02),
+        envMapIntensity: glass ? 1.6 : 1.0, flatShading: kind !== "vegetation", side: THREE.DoubleSide, clippingPlanes: [this.clip],
         transparent: glass, opacity: glass ? GLASS_OPACITY : 1, depthWrite: !glass, polygonOffset: true, polygonOffsetFactor: pri, polygonOffsetUnits: pri * 2 });
       o.renderOrder = glass ? 2 : 0;
       o.castShadow = !glass && kind !== "site"; o.receiveShadow = true;
       this._shakeable(o.material, kind);
       if (id && elMap[id].tex) this._texture(o, elMap[id]);
+      if (kind === "vegetation") {                                // rounded crowns and bushes: smooth normals
+        let g = o.geometry; if (g.attributes.normal) g.deleteAttribute("normal");
+        g = mergeVertices(g, 1e-4); g.computeVertexNormals(); o.geometry = g;
+      }
       this.meshes.push(o);
       if (id) { if (!this.byId.has(id)) this.byId.set(id, []); this.byId.get(id).push(o); }
     });
@@ -143,6 +188,7 @@ export class Viewer {
     this.sun.position.set(c.x + r * 0.9, c.y + r * 1.4, c.z + r * 0.6); this.sun.target.position.copy(c);
     Object.assign(sc, { left: -half, right: half, top: half, bottom: -half, near: 0.5, far: r * 4 }); sc.updateProjectionMatrix();
     this.setClip(null); this.setMode("real");
+    if (this.night) this.setNight(true);
     return { min: box.min.y, max: box.max.y };
   }
 
@@ -184,6 +230,59 @@ export class Viewer {
     };
     mat.customProgramCacheKey = () => "shake1";
   }
+
+  // night view: moonlight, dark sky with stars, the lamps of the model lit (downlights in the soffits, garden bollards), uplights on
+  // the trees and warm light in the rooms behind the glass; bloom makes the lamps glow
+  setNight(on) {
+    this.night = !!on;
+    this.hemi.intensity = on ? 0.05 : 0.45; this.hemi.color.set(on ? 0x3a4b70 : 0xdfeaff);
+    this.sun.intensity = on ? 0.22 : 2.3; this.sun.color.set(on ? 0x9db2ff : 0xfff0dc);
+    this.fill.intensity = on ? 0.03 : 0.35;
+    this.scene.environmentIntensity = on ? 0.03 : 0.25;
+    this.skyU.top.value.set(on ? 0x02060f : 0x6f9fd8); this.skyU.hor.value.set(on ? 0x14203a : 0xd3e0ee); this.skyU.bot.value.set(on ? 0x07090d : 0xd9dccf);
+    this.stars.visible = this.night; this.bloom.enabled = this.night;
+    this.renderer.toneMappingExposure = on ? 1.0 : 0.66;
+    if (on && !this.nightLights) this._buildNightLights();
+    if (this.nightLights) this.nightLights.visible = this.night;
+    this._nightMats();
+    if (this.sel) this._hi(this.sel, true);
+  }
+  _nightMats() {
+    for (const m of this.meshes) {
+      const e = this.elMap[m.userData.eid] || {}, mat = m.material; if (!mat.emissive) continue;
+      if (e.light) { mat.emissive.set(this.night ? 0xffd9a8 : 0x000000); mat.emissiveIntensity = this.night ? 8 : 1; }
+      else if (/^Floor finish interior/.test(e.name || "")) { mat.emissive.set(this.night ? 0xffb066 : 0x000000); mat.emissiveIntensity = this.night ? 0.05 : 1; }
+      else if (this.night && isGlass(e) && e.kind === "window") mat.color.set(0x2a3138);
+    }
+  }
+  _buildNightLights() {
+    const g = new THREE.Group(), warm = 0xffd29a, box = new THREE.Box3(), c = new THREE.Vector3();
+    const center = (ms) => { box.makeEmpty(); ms.forEach((m) => box.expandByObject(m)); return box.getCenter(new THREE.Vector3()); };
+    const groups = { down: [], bollard: [] }, trunks = [], floors = [];
+    for (const [id, ms] of this.byId) {
+      const e = this.elMap[id] || {};
+      if (e.light && groups[e.light]) groups[e.light].push(center(ms));
+      else if (/^Tree trunk/.test(e.name || "")) { box.makeEmpty(); ms.forEach((m) => box.expandByObject(m)); trunks.push(new THREE.Vector3(box.getCenter(c).x, box.min.y, c.z)); }
+      else if (/^Floor finish interior/.test(e.name || "") && e.storey !== "basement") { box.makeEmpty(); ms.forEach((m) => box.expandByObject(m)); floors.push(box.clone()); }
+    }
+    const pick = (a, n) => a.length <= n ? a : a.filter((_, i) => i % Math.ceil(a.length / n) === 0);
+    for (const p of pick(groups.down, 18)) {
+      const l = new THREE.SpotLight(warm, 9, 7, 1.05, 0.85, 2); l.position.copy(p).add(new THREE.Vector3(0, -0.06, 0));
+      l.target.position.copy(p).add(new THREE.Vector3(0, -3, 0)); g.add(l, l.target);
+    }
+    for (const p of pick(groups.bollard, 8)) { const l = new THREE.PointLight(warm, 1.6, 4, 2); l.position.copy(p).add(new THREE.Vector3(0, 0.05, 0)); g.add(l); }
+    const bc = (this.buildingBox || this.bounds).getCenter(new THREE.Vector3());
+    trunks.sort((a, b) => a.distanceTo(bc) - b.distanceTo(bc));
+    for (const p of trunks.slice(0, 6)) {
+      const l = new THREE.SpotLight(0xfff0d0, 30, 14, 0.55, 0.6, 2); l.position.copy(p).add(new THREE.Vector3(0, 0.25, 0));
+      l.target.position.copy(p).add(new THREE.Vector3(0, 8, 0)); g.add(l, l.target);
+    }
+    for (const b of floors) {
+      const s = b.getSize(new THREE.Vector3()), y = b.min.y + 2.35;
+      for (const fx of [0.27, 0.73]) { const l = new THREE.PointLight(0xffc98a, 14, 10, 2); l.position.set(b.min.x + s.x * fx, y, b.min.z + s.z * 0.5); g.add(l); }
+    }
+    this.nightLights = g; this.scene.add(g);
+  }
   setClip(y) { this.clip.constant = y === null ? 1e4 : y; }
   setStorey(id) { for (const m of this.meshes) { const e = this.elMap[m.userData.eid]; m.visible = !id || (e && e.storey === id); } }
   _base(m) { const id = m.userData.eid, e = this.elMap[id] || { kind: "other" }; return e; }
@@ -211,6 +310,7 @@ export class Viewer {
       }
       mat.color.set(col);
     }
+    this._nightMats();
     if (this.sel) this._hi(this.sel, true);
   }
   _hi(id, on) { for (const m of this.byId.get(id) || []) m.material.emissive?.set(on ? 0x2a78d6 : 0x000000); }

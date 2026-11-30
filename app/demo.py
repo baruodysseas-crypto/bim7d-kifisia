@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 66
+DEMO_REV = 67
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -289,6 +289,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                             "semi_open": {st: round(sum((r[2] - r[0]) * (r[3] - r[1]) for r in rs), 2) for st, rs in SEMI_OPEN.items()},
                             "balconies": {st: round(sum((r[2] - r[0]) * (r[3] - r[1]) for r in rs), 2) for st, rs in BALCONY.items()}}
 
+    slabs: dict[str, Any] = {}
+
     def add(name, layer, mesh, **props):
         parts.append({"name": name, "layer": layer, "mesh": mesh, "props": props})
 
@@ -348,6 +350,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 holes.append(sbox(*CORE_ATTIC))
                 holes.append(sbox(7.35, 13.10, 10.95, 14.45))            # open to the sky over the 2nd-floor loggias behind the core (Rhino)
             slab_cut = slab.difference(unary_union(holes))
+            slabs[st] = slab_cut
             add(f"Floor slab {st}", f"slab_{st}", _slab_mesh(slab_cut, z_floor - SLAB_T, z_floor), qty_override={"perimeter_m": round(slab.length, 3)})
             # floor finishes with the materials of the Rhino model: light stone tiles inside, dark grey tiles on balconies and terraces
             inside = st_poly.difference(unary_union(holes))
@@ -627,6 +630,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             b = sbox(*b.bounds).difference(boxes)                     # one clean L, straight sides, no jogs
             b = max(getattr(b, "geoms", [b]), key=lambda g: g.area)
             add(f"Balcony slab attic {nm}", "slab_attic", _slab_mesh(b, za - SLAB_T, za))
+            slabs.setdefault("attic_balc", []).append(b)
             add(f"Floor finish balcony attic {nm}", "furniture_finish", _slab_mesh(b.buffer(-0.02, join_style=2), za, za + 0.015),
                 tex="tile_dark", tex_m=0.6, visual=True)
             gm = _glass_gaps(b, boxes, [], za)
@@ -661,6 +665,40 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     # --- private stairs from the basement storerooms up to the ground-floor maisonettes Δ1 and Δ2 (A.01/A.02)
     for side, nm in ((1, "Δ1"), (-1, "Δ2")):
         add(f"Private stair {nm} basement–ground", "stair_basement", _private_stair(L["basement"], L["ground"], side))
+    # --- exterior lighting for the night view: recessed downlights (LED, warm white) in the soffits of every cantilever over a balcony,
+    # yard or terrace and in the attic canopy, and low bollards along the entrance path and in the front yards
+    def spread(region, step=2.2):
+        pts = []
+        if region.is_empty:
+            return pts
+        x0_, y0_, x1_, y1_ = region.bounds
+        for xx in np.arange(x0_ + 0.3, x1_, 0.3):
+            for yy in np.arange(y0_ + 0.3, y1_, 0.3):
+                if region.contains(Point(xx, yy)) and all(np.hypot(xx - a, yy - b) >= step for a, b in pts):
+                    pts.append((round(float(xx), 2), round(float(yy), 2)))
+        return pts
+    downs = []
+    for i, st in enumerate(STOREY_ORDER[1:-1], start=1):
+        above = STOREY_ORDER[i + 1]
+        if above not in slabs:
+            continue
+        reg = slabs[above].difference(foot[st].buffer(0.3, join_style=2)).buffer(-0.30, join_style=2)
+        downs += [(x, y, L[above] - SLAB_T, st) for x, y in spread(reg)]
+    for b in slabs.get("attic_balc", []):
+        downs += [(x, y, L["attic"] - SLAB_T, "second") for x, y in spread(b.difference(foot["second"].buffer(0.3, join_style=2)).buffer(-0.30, join_style=2))]
+    canopy = band.union(unary_union([sbox(-1.60, 5.25, 0.0, 13.10), sbox(18.30, 5.25, 19.80, 13.10)])).buffer(-0.12, join_style=2)
+    downs += [(x, y, z_e, "attic") for x, y in spread(canopy.difference(sbox(-2, 3.0, 22, 4.70)))]
+    for k, (x, y, z, st) in enumerate(downs):
+        add(f"Downlight {st} {k + 1}", f"furniture_light_{st}", _box_mesh(x - 0.07, y - 0.07, z - 0.012, x + 0.07, y + 0.07, z - 0.002),
+            color="#f6f2ea", light="down", visual=True, source="φωτισμός όψεων (νυχτερινή άποψη)")
+    bollards = [(7.50, y) for y in (-5.6, -3.4, -1.2, 1.4, 3.8)] + [(10.80, y) for y in (-4.5, -2.3, 0.2, 2.6)] + [(0.5, 1.0), (6.7, 1.0), (11.6, 1.0), (17.8, 1.0)]
+    for k, (x, y) in enumerate(bollards):
+        z0 = 0.0 if y >= 0 else -0.10
+        body = trimesh.creation.cylinder(radius=0.07, height=0.47, sections=16); body.apply_translation((x, y, z0 + 0.235))
+        cap = trimesh.creation.cylinder(radius=0.075, height=0.04, sections=16); cap.apply_translation((x, y, z0 + 0.56))
+        add(f"Garden bollard {k + 1}", "furniture_bollard", trimesh.util.concatenate([body, cap]), color="#2b2d30", visual=True)
+        head = trimesh.creation.cylinder(radius=0.062, height=0.07, sections=16); head.apply_translation((x, y, z0 + 0.505))
+        add(f"Bollard light {k + 1}", "furniture_light", head, color="#f6f2ea", light="bollard", visual=True)
     return parts, meta
 
 

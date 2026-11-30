@@ -156,7 +156,10 @@ export async function modelView(root) {
   if (!viewer) { viewer = new Viewer(); window.__viewer = viewer; }
   const holder = h("div", { style: { position: "absolute", inset: 0 } }); glwrap.prepend(holder); viewer.attach(holder);
   const vb = (k, l) => h("button", { class: "btn small", onclick: () => viewer.view(k) }, l);
-  glwrap.append(h("div", { class: "viewbar" }, vb("home", "⌂ " + T("Αρχική", "Home")), vb("front", T("Πρόσοψη", "Front")), vb("side", T("Πλάγια", "Side")), vb("back", T("Πίσω", "Back")), vb("top", T("Κάτοψη", "Top"))));
+  const nightLbl = () => (viewer.night ? "☀ " + T("Μέρα", "Day") : "☾ " + T("Νύχτα", "Night"));
+  const nightBtn = h("button", { class: "btn small", title: T("Νυχτερινή άποψη με τον φωτισμό των όψεων", "Night view with the facade lighting"),
+    onclick: () => { viewer.setNight(!viewer.night); nightBtn.textContent = nightLbl(); } }, nightLbl());
+  glwrap.append(h("div", { class: "viewbar" }, vb("home", "⌂ " + T("Αρχική", "Home")), vb("front", T("Πρόσοψη", "Front")), vb("side", T("Πλάγια", "Side")), vb("back", T("Πίσω", "Back")), vb("top", T("Κάτοψη", "Top")), nightBtn));
   let range = null;
   if (viewerPid !== S.pid + ":" + S.project.element_count + ":" + (S.cache.glbv || 0)) {
     hud.replaceChildren(h("div", { class: "hud" }, spinner(), " " + T("Φόρτωση μοντέλου…", "Loading model…")));
