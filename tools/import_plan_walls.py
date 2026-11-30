@@ -15,7 +15,7 @@ import ezdxf
 
 LIFT_CORNER = (9.40, 11.15)
 # DXF position of the lift wall (lower-left corner) of each storey's plan (from top to bottom of the drawing)
-ANCHORS = {"basement": (2687.244, 1928.19), "ground": (2687.69, 1898.747)}
+ANCHORS = {"basement": (2687.244, 1928.19), "ground": (2687.69, 1898.747), "first": (2687.508, 1874.614), "second": (2687.508, 1850.388)}
 
 
 def load(path):
@@ -66,12 +66,62 @@ def wall_rects(segs, X0, Y0, region=(-2.0, -0.5, 20.5, 22.5), tmin=0.04, tmax=0.
     return rects
 
 
+def deck_items(doc, X0, Y0, region=(-3, 1, 22, 23)):
+    """Cantilever deck of a storey from the plan: floor hatch of balconies/terraces (ANSI37, layer 252), planters
+    (plant symbols, layer prasino) and the 40x40 posts at the balcony corners (ANSI32 squares)."""
+    from ezdxf import bbox as ebbox
+    from shapely.geometry import Polygon, box
+    from shapely.ops import unary_union
+    inside = lambda xs, ys: region[0] < min(xs) and max(xs) < region[2] and region[1] < min(ys) and max(ys) < region[3]
+    floor, posts, glass = [], [], []
+    for e in doc.modelspace().query("HATCH"):
+        if e.dxf.layer == "GYALI":                                  # glass balustrades drawn as thin solid strips
+            for path in e.paths:
+                pts = [(v[0] - X0, v[1] - Y0) for v in path.vertices] if hasattr(path, "vertices") else \
+                      [(ed.start[0] - X0, ed.start[1] - Y0) for ed in path.edges if hasattr(ed, "start")]
+                if len(pts) >= 3 and inside([p[0] for p in pts], [p[1] for p in pts]):
+                    glass.append([[round(x, 3), round(y, 3)] for x, y in Polygon(pts).buffer(0).simplify(0.005).exterior.coords])
+            continue
+        if e.dxf.layer != "252" or e.dxf.pattern_name not in ("ANSI37", "ANSI32"):
+            continue
+        for path in e.paths:
+            pts = [(v[0] - X0, v[1] - Y0) for v in path.vertices] if hasattr(path, "vertices") else \
+                  [(ed.start[0] - X0, ed.start[1] - Y0) for ed in path.edges if hasattr(ed, "start")]
+            if len(pts) < 3 or not inside([p[0] for p in pts], [p[1] for p in pts]):
+                continue
+            pg = Polygon(pts).buffer(0)
+            x0, y0, x1, y1 = pg.bounds
+            if e.dxf.pattern_name == "ANSI32":
+                if 0.3 < x1 - x0 < 0.45 and 0.3 < y1 - y0 < 0.45:
+                    posts.append([round(v, 3) for v in (x0, y0, x1, y1)])
+            elif pg.area > 0.3:
+                floor.append(pg)
+    plants = []
+    for e in doc.modelspace():
+        if e.dxf.layer != "prasino" or e.dxftype() == "HATCH":
+            continue
+        try:
+            b = ebbox.extents([e])
+        except Exception:
+            continue
+        if b.has_data and inside([b.extmin.x - X0, b.extmax.x - X0], [b.extmin.y - Y0, b.extmax.y - Y0]):
+            plants.append(box(b.extmin.x - X0, b.extmin.y - Y0, b.extmax.x - X0, b.extmax.y - Y0))
+    U = unary_union([p.buffer(0.15, join_style=2) for p in plants]).buffer(-0.15, join_style=2) if plants else None
+    planters = [[[round(x, 3), round(y, 3)] for x, y in g.simplify(0.03).exterior.coords] for g in getattr(U, "geoms", [U]) if U is not None and g.area > 0.3]
+    D = unary_union(floor) if floor else None
+    deck = [[[round(x, 3), round(y, 3)] for x, y in g.simplify(0.02).exterior.coords] for g in getattr(D, "geoms", [D]) if D is not None and g.area > 0.3]
+    return {"deck": deck, "planters": planters, "posts": posts, "glass": glass}
+
+
 def main(path):
     segs, cols = load(path)
+    doc = ezdxf.readfile(path)
     out = {"source": f"{Path(path).name} – κατόψεις της άδειας (τοίχοι: layers 0.50/0.5, υποστυλώματα/τοιχεία: ΠΡΟΤΕΙΝΟΜΕΝΟΣ ΦΟ)", "storeys": {}}
     for st, (ax, ay) in ANCHORS.items():
         X0, Y0 = ax - LIFT_CORNER[0], ay - LIFT_CORNER[1]
         out["storeys"][st] = {"offset": [round(X0, 4), round(Y0, 4)], "walls": wall_rects(segs, X0, Y0)}
+        if st in ("first", "second"):
+            out["storeys"][st].update(deck_items(doc, X0, Y0))
     dst = Path(__file__).resolve().parents[1] / "app" / "data" / "plan_walls.json"
     dst.write_text(json.dumps(out, ensure_ascii=False, indent=0), encoding="utf-8")
     print({k: len(v["walls"]) for k, v in out["storeys"].items()}, "→", dst)

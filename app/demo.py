@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 26
+DEMO_REV = 28
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -321,8 +321,17 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         # floor slab of the storey: covers the storey below, the storey itself, its semi-open spaces and its balconies (cantilevers)
         if prev is not None:
             prev_st = STOREY_ORDER[si - 1]
-            parts_poly = [prev, st_poly] + [semi[k] for k in (prev_st, st) if k in semi] + ([balc[st]] if st in balc else [])
+            parts_poly = [prev, st_poly] + [semi[k] for k in (prev_st, st) if k in semi]
+            dk = _deck(st)
+            if dk:                                                     # the cantilevers as hatched on the DXF (decks, planters, corner posts)
+                parts_poly += dk["deck"] + dk["planters"] + [sbox(*r) for r in dk["posts"]]
+            elif st in balc:
+                parts_poly.append(balc[st])
             slab = unary_union(parts_poly)
+            if dk:
+                slab = slab.buffer(0.06, join_style=2).buffer(-0.06, join_style=2)
+                if slab.geom_type == "MultiPolygon":
+                    slab = max(slab.geoms, key=lambda g: g.area)
             holes = [sbox(*r) for r in STAIR_HOLE + [LIFT_SHAFT]] + ([sbox(*r) for r in _private_stair_holes()] if st == "ground" else [])
             slab_cut = slab.difference(unary_union(holes))
             add(f"Floor slab {st}", f"slab_{st}", _slab_mesh(slab_cut, z_floor - SLAB_T, z_floor), qty_override={"perimeter_m": round(slab.length, 3)})
@@ -398,7 +407,11 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         if prev is not None:
             terrace = slab.difference(st_poly)
             meta["terraces"][st] = round(terrace.area, 2)
-            if st != "ground" and terrace.area > 0.5:
+            if dk and dk["glass"]:
+                # glass balustrades where the plan draws them (layer GYALI), 1.05 m high
+                for i, g in enumerate(dk["glass"]):
+                    add(f"Glass balustrade {st}", f"railing_{st}", _slab_mesh(g, z_floor, z_floor + 1.05))
+            elif st != "ground" and terrace.area > 0.5:
                 edge = terrace.boundary.intersection(slab.boundary)
                 lines = [edge] if edge.geom_type == "LineString" else list(getattr(edge, "geoms", []))
                 for ln in lines:
@@ -406,8 +419,36 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                         continue
                     c = list(ln.coords)
                     for a, b in zip(c[:-1], c[1:]):
+                        mid = Point((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+                        if dk and any(g.buffer(0.05).contains(mid) for g in dk["planters"] + [sbox(*r) for r in dk["posts"]]):
+                            continue                                 # the planter is the parapet there
                         if math.dist(a, b) > 0.3:
                             add(f"Glass balustrade {st}", f"railing_{st}", _wall_mesh(a, b, slab, z_floor, 1.05, 0.04, outward=True))
+            if dk:
+                # RC planters on the deck edge (DXF): 8 cm walls up to +0.75 m, soil to +0.65 m
+                for i, g in enumerate(dk["planters"]):
+                    inner = g.buffer(-0.08, join_style=2)
+                    add(f"Planter RC {st} {i + 1}", f"wall_{st}", _slab_mesh(g.difference(inner), z_floor, z_floor + 0.75), qty_override={"length_m": round(g.length / 2, 2)})
+                    if not inner.is_empty:
+                        add(f"Planter soil {st} {i + 1}", "land_vegetation_soil", _slab_mesh(inner, z_floor, z_floor + 0.65), color="#5b4632")
+                # 40x40 RC posts at the balcony corners (hatched squares of the plan): up to the slab or post above, on the
+                # second floor up to the frame beam of the roof plan that ties them
+                above = _deck(STOREY_ORDER[si + 1]) if si + 1 < len(STOREY_ORDER) else None
+                for i, (x0, y0, x1, y1) in enumerate(dk["posts"]):
+                    top = z_next - SLAB_T if (above or st != "second") else z_next
+                    if st == "second":
+                        top = z_next - 0.10
+                    add(f"Post P{i + 1} {st}", f"column_{st}", _box_mesh(x0, y0, z_floor, x1, y1, top), section_area_m2=round((x1 - x0) * (y1 - y0), 4), source="DXF κάτοψη")
+                if st == "second" and dk["posts"]:
+                    ps = dk["posts"]
+                    for i, a in enumerate(ps):
+                        for b in ps[i + 1:]:
+                            same_x, same_y = abs(a[0] - b[0]) < 0.2, abs(a[1] - b[1]) < 0.2
+                            if not (same_x or same_y) or math.dist(a[:2], b[:2]) > 9.0:
+                                continue
+                            x0, y0 = min(a[0], b[0]), min(a[1], b[1])
+                            x1, y1 = max(a[2], b[2]), max(a[3], b[3])
+                            add(f"Frame beam {st} P{ps.index(a) + 1}-P{ps.index(b) + 1}", f"beam_{st}", _box_mesh(x0, y0, z_next - 0.45, x1, y1, z_next - 0.10), source="DXF κάτοψη δώματος")
 
     # --- attic: gable walls + two-pitch roof over each attic box (ridge +13.50 on the drawings)
     z_e, z_r, _ = _roof_geometry()
@@ -915,6 +956,19 @@ def _joined_partitions(st: str, rects: list, reach: float = 0.35) -> list[tuple[
     return out
 
 
+def _deck(st: str) -> dict | None:
+    """Cantilevers of a storey from the DXF plan (tools/import_plan_walls.py): floor-hatched deck polygons,
+    planters (plant symbols) and the 40x40 posts at the balcony corners (hatched squares)."""
+    path = DATA / "plan_walls.json"
+    if not path.exists():
+        return None
+    s = json.loads(path.read_text(encoding="utf-8"))["storeys"].get(st)
+    if not s or "deck" not in s:
+        return None
+    return {"deck": [Polygon(q).buffer(0) for q in s["deck"]], "planters": [Polygon(q).buffer(0) for q in s["planters"]],
+            "posts": [tuple(r) for r in s["posts"]], "glass": [Polygon(q).buffer(0) for q in s.get("glass", [])]}
+
+
 def _interior(add, st: str, z_floor: float, z_next: float, meta: dict) -> None:
     """Interior partitions of the floor plan (one element per storey) with their doors, lintels and the masonry above the doors."""
     rects = OPENINGS["partitions"].get(st, [])
@@ -1207,6 +1261,8 @@ def real_parts() -> list[dict]:
     V, F = d["V"].astype(np.float64), d["F"].astype(np.int64)
     out = []
     for i, it in enumerate(json.loads(str(d["index"]))):
+        if it["layer"] != "khpos":                                 # the building itself is modelled from the DXF; Rhino only for the outside (user)
+            continue
         f = F[it["f0"]:it["f0"] + it["nf"]] - it["v0"]
         Vi = V[it["v0"]:it["v0"] + it["nv"]]
         if it["kind"] == "site":                                   # the garden surface is open over the cours anglaises
@@ -1354,7 +1410,7 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
     if rp:                                                     # the real model replaces the drawn surroundings; their cost quantities stay
         land_q.pop("wood_cladding_m2", None)                   # (timber cladding is measured on the real planks)
         land_q.pop("frame_m3", None)                           # the balcony frames stay as elements and are measured there
-        parts += [p for p in land if p["props"].get("measure") == "volume"] + rp      # balcony frames stay (structure)
+        parts += rp                                            # the balcony frames are now the DXF posts and frame beams
         parts += connect_real_parts(parts)                     # fixings missing from the Rhino export (nothing hangs in the air)
     else:
         land_q = {}
