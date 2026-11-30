@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 63
+DEMO_REV = 66
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -256,7 +256,9 @@ def _oriented_box(p, q, z0, h, t) -> trimesh.Trimesh:
 
 
 T_ROOF = 0.20
-ROOF_BACK_Z = 2.35                 # back eaves of the hipped attic roofs above the attic floor (doors 2.05 to the roof terraces)
+YARD_W_FENCE = (7.23, 7.27)        # slat fence between the entrance path and the west yard (x)
+YARD_W_TILES = 2.60                # west yard: lawn up to this y, stone tiles from here to the house (Rhino)
+ROOF_BACK_Z = 2.35                # back eaves of the hipped attic roofs above the attic floor (doors 2.05 to the roof terraces)
 EAVES, VERGE = 0.40, 0.20          # roof overhangs drawn in the 3D model (eaves / verge)
 
 
@@ -353,7 +355,12 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             if dk:
                 outside = outside.difference(unary_union(dk["planters"] + [sbox(*r) for r in dk["posts"]]))
             out_tex = ("tile_light", 1.2) if st == "ground" else ("tile_dark", 0.6)      # light stone on the yards, dark grey tiles on the balconies (renders)
-            for nm_f, gpoly, tex, tm in (("Floor finish interior", inside, "tile_light", 1.2), ("Floor finish balcony", outside, *out_tex)):
+            finishes = [("Floor finish interior", inside, "tile_light", 1.2), ("Floor finish balcony", outside, *out_tex)]
+            if st == "ground":                     # west yard (Rhino): a strip of stone tiles along the house, lawn in front of it
+                lawn = outside.intersection(sbox(-1.0, -1.0, YARD_W_FENCE[0], YARD_W_TILES))
+                finishes[1] = ("Floor finish balcony", outside.difference(lawn), *out_tex)
+                finishes.append(("Lawn yard west", lawn, "grass", 1.5))
+            for nm_f, gpoly, tex, tm in finishes:
                 gpoly = gpoly.buffer(-0.01, join_style=2)
                 if gpoly.is_empty or gpoly.area < 0.3:
                     continue
@@ -559,6 +566,11 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     slats_f = [_box_mesh(11.03, y, L["ground"], 11.07, y + 0.04, L["ground"] + 1.60) for y in np.arange(1.30, 5.20, 0.10)]
     slats_f.append(_box_mesh(11.02, 1.28, L["ground"] + 1.56, 11.08, 5.25, L["ground"] + 1.60))
     add("Slat fence entrance path", "fence", trimesh.util.concatenate(slats_f), color="#2f3336", landscape="fence_m", measure="length")
+    # the same fence on the west side of the entrance path, between the path and the west yard (Rhino)
+    xf0, xf1 = YARD_W_FENCE
+    slats_w = [_box_mesh(xf0, y, L["ground"], xf1, y + 0.04, L["ground"] + 1.60) for y in np.arange(1.30, 5.20, 0.10)]
+    slats_w.append(_box_mesh(xf0 - 0.01, 1.28, L["ground"] + 1.56, xf1 + 0.01, 5.25, L["ground"] + 1.60))
+    add("Slat fence entrance path west", "fence", trimesh.util.concatenate(slats_w), color="#2f3336", landscape="fence_m", measure="length")
     panels = [(-1.20, 2.70), (3.07, 6.97), (7.35, 11.25), (11.35, 15.25), (15.62, 19.52)]   # timber louvre panels (Rhino layer doma)
     band_y = (3.50, 5.25)
     band = sbox(-1.60, band_y[0], 19.80, band_y[1]).difference(unary_union([sbox(xa, 3.66, xb, 4.56) for xa, xb in panels]))
@@ -1785,6 +1797,9 @@ def _vegetation(d, V, ground_meshes=()) -> list[dict]:
         for i, j in cells:
             if BLDG.contains(Point(x0 + (i + 0.5) * c, y0 + (j + 0.5) * c)):
                 continue                                       # no shrub inside the building
+            px, py = x0 + (i + 0.5) * c, y0 + (j + 0.5) * c
+            if 0.0 < px < YARD_W_FENCE[0] and 0.7 < py < 5.3:
+                continue                                       # west yard: open lawn and tiles, the hedge stays along the street
             zb, zt = Zb[i, j], Zt[i, j]
             h = max(0.5, zt - zb)
             b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
