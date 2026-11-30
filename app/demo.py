@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 41
+DEMO_REV = 42
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -379,6 +379,9 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                     _, _, tv = _roof_geometry()
                     inside = any(x0 - 1e-6 <= cx <= x1 + 1e-6 and y0 - 1e-6 <= cy <= y1 + 1e-6 for (x0, y0, x1, y1) in G["attic"])
                     z_top = max(_roof_under(x, y) for x, y in P.exterior.coords) + (tv * 0.5 if inside else 0.0)
+                    if CORE_ATTIC[0] - 0.3 <= cx <= CORE_ATTIC[2] + 0.3 and not inside:
+                        z_top = L["attic"] + CORE_ROOF_DZ                   # walls of the stairwell / lift: up to the stairwell roof
+                        h_c = z_top - SLAB_T - z_floor
                 add(f"Column {c['id']} {st}", f"column_{st}", _slab_mesh(P, z_bot, z_top), section_area_m2=round(P.area, 4),
                     section=c.get("section"), rebar=c.get("long"), stirrups=f"Φ{c.get('stirrup_d')}/{c.get('stirrup_s_cm')}", source=lvl["sheet"],
                     perimeter_m=round(P.length, 3), qty_override={"volume_m3": round(float(qm.volume), 4), "surface_m2": round(float(qm.area), 3), "height_m": round(h_c, 4)})
@@ -388,6 +391,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             for bm in lvl["beams"]:
                 a, b = bm["a"], bm["b"]
                 z_top = min(_roof_under(*a), _roof_under(*b)) if st == "attic" else z_floor + h_col
+                if st == "attic" and all(CORE_ATTIC[0] - 0.3 <= q[0] <= CORE_ATTIC[2] + 0.3 for q in (a, b)):
+                    z_top = L["attic"] + CORE_ROOF_DZ                        # beams of the stairwell roof
                 add(f"Beam {bm['id']} {st}", f"beam_{st}", _beam_mesh(a, b, z_top, bm["b_cm"] / 100, bm["h_cm"] / 100 - SLAB_T, top=z_top, drop=True),
                     rebar=",".join(x for x in (bm.get("bars"), bm.get("side")) if x), stirrups=bm.get("stirrups"), source=lvl["sheet"])
             cols = []
@@ -551,6 +556,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     add("Window stairwell attic", "window_attic", _box_mesh(8.25, 8.07, za + 0.10, 10.05, 8.13, zr - SLAB_T - 0.10), color="#9fc3d6")
     add("Stairwell wall back attic", "wall_attic", _box_mesh(7.25, 12.85, za - SLAB_T, 11.05, 13.10, zr - SLAB_T))
     add("Roof slab stairwell", "slab_attic", _box_mesh(7.00, 8.00, zr - SLAB_T, 11.30, 13.10, zr), color="#f3f3f1")
+    # the Π of the lift (K15) is closed on the stair side up to the roof as on A.05 (the attic formwork sheet shows its Γ only)
+    add("RC wall lift shaft attic", "wall_attic", _box_mesh(9.405, 11.142, za - SLAB_T, 9.654, 12.841, zr - SLAB_T), source="Α.05")
 
     # --- roof terraces of the attic (A.05): glass balustrade round them, and the canopy (ΠΕΡΙΓΡΑΜΜΑ ΣΤΕΓΑΣΤΡΟΥ) that the attic floor
     # throws out over the 2nd-floor balconies at the side and the back, with timber louvre panels (layer 254 of the plan)
