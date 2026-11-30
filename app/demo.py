@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 44
+DEMO_REV = 45
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -344,6 +344,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             holes = [sbox(*r) for r in STAIR_HOLE + [LIFT_SHAFT]] + ([sbox(*r) for r in _private_stair_holes()] if st == "ground" else []) + ([sbox(*r) for r in _attic_stair_holes()] if st == "attic" else [])
             if st == "attic":                                          # no attic floor over the stairwell: it rises to its own roof
                 holes.append(sbox(*CORE_ATTIC))
+                holes.append(sbox(7.35, 13.10, 10.95, 14.25))            # open to the sky over the 2nd-floor loggias behind the core (Rhino)
             slab_cut = slab.difference(unary_union(holes))
             add(f"Floor slab {st}", f"slab_{st}", _slab_mesh(slab_cut, z_floor - SLAB_T, z_floor), qty_override={"perimeter_m": round(slab.length, 3)})
             # floor finishes with the materials of the Rhino model: light stone tiles inside, dark grey tiles on balconies and terraces
@@ -579,6 +580,12 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 add(f"Canopy louvres attic {'west' if side == 1 else 'east'}", "pergola",
                     trimesh.util.concatenate([_box_mesh(r[0], r[1], za - SLAB_T + 0.04, r[2], r[3], za - 0.03) for r in sl]),
                     color="#8c6038", tex="wood_planks", tex_m=1.2, measure="face", landscape="wood_cladding_m2")
+
+    # --- loggias of Δ4/Δ5 behind the core on the 2nd floor (Rhino): split by a wall in the middle, a beam across the open side,
+    # open to the sky above
+    z2 = L["second"]
+    add("Wall between loggias second", "wall_second", _box_mesh(9.05, 13.10, z2, 9.25, 14.45, za - 0.45), material="concrete")
+    add("Beam loggias second", "beam_second", _box_mesh(7.25, 14.25, za - 0.45, 11.05, 14.45, za))
 
     # --- internal stairs of the 2nd-floor flats up to their attic (Αρχιτεκτονικα.dxf: 17 risers, U with winders)
     for side, nm in ((1, "Δ4"), (-1, "Δ5")):
