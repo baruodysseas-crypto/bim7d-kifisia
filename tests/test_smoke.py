@@ -533,7 +533,9 @@ def test_demo_surroundings_ramp_planting_cladding_and_colours():
     if (demo.DATA / "real3d.npz").exists():
         real = [e for e in els if (e.get("props") or {}).get("source") == "Rhino 3d.3dm"]
         kinds = {e["kind"] for e in real}
-        assert len(real) > 20 and {"vegetation", "site", "fence"} <= kinds
+        assert len(real) > 8 and {"site", "fence"} <= kinds
+        veg = [e for e in els if e["name"].startswith(("Tree crown", "Shrubs"))]           # dense planting rebuilt at the Rhino places
+        assert len([e for e in veg if e["name"].startswith("Tree crown")]) >= 6 and len(veg) > 12
         assert {e["props"]["rhino_layer"] for e in real} == {"khpos"}          # Rhino only for the outside; the building comes from the DXF
         lawn = [e for e in real if "Grass" in e["props"]["rhino_material"]]
         assert lawn and lawn[0]["props"]["color"] == "#7f9f57"
@@ -543,7 +545,7 @@ def test_demo_surroundings_ramp_planting_cladding_and_colours():
         names = {e["name"] for e in els}
         assert {"Basement ramp", "Ramp landing", "Garage sliding gate", "Planter first"} <= names
     q = quantities.compute(p)["quantities"]
-    assert q["ramp_m2"] > 50 and q["planter_m"] > 10 and q["trees"] == 8 and q["gate_garage"] == 1
+    assert q["ramp_m2"] > 50 and q["planter_m"] > 10 and q["trees"] >= 6 and q["gate_garage"] == 1
     c = cost.compute(p, q, store_prices())
     keys = {l["key"] for l in c["lines"] if l["total"] > 0}
     assert {"ramp", "ramp_walls", "planters", "trees", "hedges", "gate_garage"} <= keys

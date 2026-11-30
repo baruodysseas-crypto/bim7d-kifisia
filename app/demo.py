@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 32
+DEMO_REV = 35
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -523,6 +523,10 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
     add("Timber cladding core front second-attic", "pergola", _box_mesh(8.25, 5.21, L["second"], 10.05, 5.25, zt), color="#8c6038",
         tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
+    # dark slat fence between the entrance path and the east yard (renders): 40x40 slats every 10 cm, 1.60 m high
+    slats_f = [_box_mesh(11.03, y, L["ground"], 11.07, y + 0.04, L["ground"] + 1.60) for y in np.arange(1.30, 5.20, 0.10)]
+    slats_f.append(_box_mesh(11.02, 1.28, L["ground"] + 1.56, 11.08, 5.25, L["ground"] + 1.60))
+    add("Slat fence entrance path", "fence", trimesh.util.concatenate(slats_f), color="#2f3336", landscape="fence_m", measure="length")
     panels = [(-1.20, 2.70), (3.07, 6.97), (7.35, 11.25), (11.35, 15.25), (15.62, 19.52)]   # timber louvre panels (Rhino layer doma)
     band_y = (3.50, 5.25)
     band = sbox(-1.36, band_y[0], 19.68, band_y[1]).difference(unary_union([sbox(xa, 3.66, xb, 4.56) for xa, xb in panels]))
@@ -1310,6 +1314,8 @@ def real_parts() -> list[dict]:
     for i, it in enumerate(json.loads(str(d["index"]))):
         if it["layer"] != "khpos":                                 # the building itself is modelled from the DXF; Rhino only for the outside (user)
             continue
+        if it["kind"] == "vegetation":                             # the exported leaves are thinned out: dense trees and shrubs are rebuilt below
+            continue
         f = F[it["f0"]:it["f0"] + it["nf"]] - it["v0"]
         Vi = V[it["v0"]:it["v0"] + it["nv"]]
         if it["kind"] == "site":                                   # the garden surface is open over the cours anglaises
@@ -1319,11 +1325,97 @@ def real_parts() -> list[dict]:
                 inside |= (c[:, 0] > x0) & (c[:, 0] < x1) & (c[:, 1] > y0) & (c[:, 1] < y1) & (c[:, 2] > LEVELS["basement"] + 0.5)
             f = f[~inside]
         m = trimesh.Trimesh(Vi, f, process=False)
+        if "Soil" in it["material"]:                               # the soil beds of the export are lawns in the renders
+            it = dict(it, color="#6f8f4a")
         pr = {"color": it["color"], "source": "Rhino 3d.3dm", "rhino_layer": it["layer"], "rhino_material": it["material"], "landscape": "visual", "measure": "count"}
         if it["kind"] == "pergola" and it["layer"] != "khpos":
             pr.update(landscape="wood_cladding_m2", measure="half_area")        # timber planks of the facades: both faces of each plank in the mesh
         nm = re.sub(r"[^\w.-]+", "_", it["material"]).strip("_")[:40]
         out.append({"name": f"real {it['kind']} {it['layer']} {nm} {i}", "layer": f"land_{it['kind']}_real_{i}", "mesh": m, "props": pr})
+    return out + _vegetation(d, V)
+
+
+def _vegetation(d, V) -> list[dict]:
+    """Trees and shrubs at the places of the Rhino planting, rebuilt dense: every tree crown found in the leaf cloud gets a trunk and a
+    layered crown, every patch of low planting gets round shrubs side by side (hedges); foliage texture on all of them."""
+    from scipy import ndimage
+    idx = json.loads(str(d["index"]))
+    P = np.vstack([V[it["v0"]:it["v0"] + it["nv"]] for it in idx if it["layer"] in ("khpos", "ισογειο") and it["kind"] == "vegetation"]).astype(np.float64)
+    out: list[dict] = []
+    rng = np.random.default_rng(11)
+    leaf = dict(color="#4f7a34", tex="foliage", tex_m=0.9, source="Rhino 3d.3dm (θέσεις)", landscape="visual", measure="count")
+    # --- trees: crowns are the local maxima of the height of the tall leaves (1 m cells, 5 m neighbourhood)
+    Q = P[P[:, 2] > 2.6]
+    c = 1.0
+    x0, y0 = np.floor(Q[:, 0].min()), np.floor(Q[:, 1].min())
+    ix, iy = ((Q[:, 0] - x0) / c).astype(int), ((Q[:, 1] - y0) / c).astype(int)
+    Z = np.zeros((ix.max() + 1, iy.max() + 1)); np.maximum.at(Z, (ix, iy), Q[:, 2])
+    Cn = np.zeros_like(Z); np.add.at(Cn, (ix, iy), 1)
+    peaks = np.argwhere((Z == ndimage.maximum_filter(Z, size=5)) & (Z > 0) & (Cn > 20))
+    trees: list[tuple[float, float, float]] = []
+    for k, (i, j) in enumerate(peaks):
+        cx, cy = x0 + (i + 0.5) * c, y0 + (j + 0.5) * c
+        near = Q[(abs(Q[:, 0] - cx) < 3) & (abs(Q[:, 1] - cy) < 3)]
+        if len(near) < 500:
+            continue
+        top, base = float(Z[i, j]), float(near[:, 2].min())
+        r = float(min(3.0, np.percentile(np.hypot(near[:, 0] - cx, near[:, 1] - cy), 85)))
+        g = float(P[(abs(P[:, 0] - cx) < 4) & (abs(P[:, 1] - cy) < 4)][:, 2].min())
+        g = min(g, base - 1.0)
+        trees.append((cx, cy, r))
+        trunk = trimesh.creation.cylinder(radius=0.16, height=top - g - 0.5, sections=10)
+        trunk.apply_translation((cx, cy, g + (top - g - 0.5) / 2))
+        out.append({"name": f"Tree trunk {k + 1}", "layer": "land_vegetation_trunk", "mesh": trunk, "props": {"color": "#5a4330", "landscape": "visual", "measure": "count"}})
+        # natural crown: many foliage clumps scattered in the crown volume (umbrella pines of the renders: wide, flat-topped,
+        # denser at the top), in two shades; a few branches from the trunk up into the crown
+        h_c = top - base
+        clumps = ([], [])
+        for t in range(int(26 + r * 8)):
+            u = rng.uniform(0, 2 * np.pi)
+            rad = r * np.sqrt(rng.uniform(0.0, 1.0)) * 0.85
+            zf = rng.uniform(0.25, 1.0) ** 0.6
+            zc = base + 0.4 + zf * (h_c - 1.2)
+            rr = rng.uniform(0.55, 1.05) * (0.7 + 0.3 * zf) * min(1.0, r / 2.4)
+            bb = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+            bb.apply_scale((rr * rng.uniform(1.0, 1.4), rr * rng.uniform(1.0, 1.4), rr * rng.uniform(0.55, 0.8)))
+            bb.apply_translation((cx + rad * np.cos(u), cy + rad * np.sin(u), zc))
+            clumps[t % 2].append(bb)
+        for t in range(4):                                         # branches
+            u = t * np.pi / 2 + rng.uniform(-0.4, 0.4)
+            p0 = np.array([cx, cy, base + 0.3 + 0.35 * t])
+            p1 = p0 + np.array([np.cos(u) * r * 0.6, np.sin(u) * r * 0.6, h_c * 0.45])
+            out_b = trimesh.creation.cylinder(radius=0.06, segment=[p0, p1], sections=6)
+            out.append({"name": f"Tree branch {k + 1}.{t + 1}", "layer": "land_vegetation_trunk", "mesh": out_b,
+                        "props": {"color": "#5a4330", "landscape": "visual", "measure": "count"}})
+        out.append({"name": f"Tree crown {k + 1}", "layer": "land_vegetation_crown", "mesh": trimesh.util.concatenate(clumps[0]),
+                    "props": dict(leaf, measure="count", landscape="trees")})
+        out.append({"name": f"Tree foliage {k + 1}", "layer": "land_vegetation_crown2", "mesh": trimesh.util.concatenate(clumps[1]),
+                    "props": dict(leaf, color="#3f6a2c", tint="#b9d39c", landscape="visual")})
+    # --- shrubs and hedges: round bushes on a 0.6 m grid wherever the low planting is
+    L_ = P[P[:, 2] <= 2.6]
+    for cx, cy, r in trees:                                    # the low part of the tree crowns is not a shrub
+        L_ = L_[np.hypot(L_[:, 0] - cx, L_[:, 1] - cy) > r * 0.95]
+    c = 0.6
+    x0, y0 = np.floor(L_[:, 0].min()), np.floor(L_[:, 1].min())
+    ix, iy = ((L_[:, 0] - x0) / c).astype(int), ((L_[:, 1] - y0) / c).astype(int)
+    Cn = np.zeros((ix.max() + 1, iy.max() + 1)); np.add.at(Cn, (ix, iy), 1)
+    Zt = np.full(Cn.shape, -1e9); np.maximum.at(Zt, (ix, iy), L_[:, 2])
+    Zb = np.full(Cn.shape, 1e9); np.minimum.at(Zb, (ix, iy), L_[:, 2])
+    lab, nlab = ndimage.label(Cn >= 8)
+    for k in range(1, nlab + 1):
+        cells = np.argwhere(lab == k)
+        if len(cells) < 2:
+            continue
+        bs = []
+        for i, j in cells:
+            zb, zt = Zb[i, j], Zt[i, j]
+            h = max(0.5, zt - zb)
+            b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+            b.apply_scale((0.42 * rng.uniform(0.9, 1.15), 0.42 * rng.uniform(0.9, 1.15), h / 2 * 1.05))
+            b.apply_translation((x0 + (i + 0.5) * c + rng.uniform(-0.08, 0.08), y0 + (j + 0.5) * c + rng.uniform(-0.08, 0.08), zb + h / 2))
+            bs.append(b)
+        out.append({"name": f"Shrubs {k}", "layer": "land_vegetation_shrub", "mesh": trimesh.util.concatenate(bs),
+                    "props": dict(leaf, color="#56803a", tex_m=0.7, measure="count", landscape="visual")})
     return out
 
 
@@ -1457,6 +1549,7 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
     if rp:                                                     # the real model replaces the drawn surroundings; their cost quantities stay
         land_q.pop("wood_cladding_m2", None)                   # (timber cladding is measured on the real planks)
         land_q.pop("frame_m3", None)                           # the balcony frames stay as elements and are measured there
+        land_q.pop("trees", None)                              # the trees are the crowns rebuilt at the places of the Rhino planting
         parts += rp                                            # the balcony frames are now the DXF posts and frame beams
         parts += connect_real_parts(parts)                     # fixings missing from the Rhino export (nothing hangs in the air)
     else:
