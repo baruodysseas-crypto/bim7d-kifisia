@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 28
+DEMO_REV = 29
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -428,9 +428,12 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 # RC planters on the deck edge (DXF): 8 cm walls up to +0.75 m, soil to +0.65 m
                 for i, g in enumerate(dk["planters"]):
                     inner = g.buffer(-0.08, join_style=2)
-                    add(f"Planter RC {st} {i + 1}", f"wall_{st}", _slab_mesh(g.difference(inner), z_floor, z_floor + 0.75), qty_override={"length_m": round(g.length / 2, 2)})
+                    # as in the renders: an RC box on the slab edge, clad in timber outside, planted
+                    add(f"Planter RC {st} {i + 1}", f"wall_{st}", _slab_mesh(g.difference(inner), z_floor, z_floor + 0.75), color="#7b5235",
+                        qty_override={"length_m": round(g.length / 2, 2)})
                     if not inner.is_empty:
-                        add(f"Planter soil {st} {i + 1}", "land_vegetation_soil", _slab_mesh(inner, z_floor, z_floor + 0.65), color="#5b4632")
+                        add(f"Planter soil {st} {i + 1}", "land_vegetation_soil", _slab_mesh(inner, z_floor, z_floor + 0.68), color="#5b4632")
+                        add(f"Planter plants {st} {i + 1}", "land_vegetation_plants", _slab_mesh(inner, z_floor + 0.68, z_floor + 1.05), color="#5f8f3a")
                 # 40x40 RC posts at the balcony corners (hatched squares of the plan): up to the slab or post above, on the
                 # second floor up to the frame beam of the roof plan that ties them
                 above = _deck(STOREY_ORDER[si + 1]) if si + 1 < len(STOREY_ORDER) else None
