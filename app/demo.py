@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 36
+DEMO_REV = 37
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -59,11 +59,13 @@ G = {
     # first floor (one flat): the hall behind the core reaches the back wall at y 14.45 with the glass door to the terrace (DXF);
     # the area sheet of the permit gives 167.31 m2 (core to 13.35), the DXF plan 171.49 m2
     "first": _sym([(0, 6.90, 1.5, 13.10), (1.5, 6.90, 7.25, 17.70)]) + [(7.25, 6.90, 11.05, 14.45)],      # 171.49 m2
-    "second": _sym([(0, 5.25, 1.5, 13.10), (1.5, 5.25, 7.25, 17.70)]) + [(7.25, 5.25, 11.05, 10.35)],     # 186.11 m2
+    # second floor: the common hall (ΚΛΙΜΑΚΟΣΤΑΣΙΟ) with the two entrances runs from its front wall at y 8.15 to the back of the core
+    # at 13.10; in front of it the roof terrace (ΔΩΜΑ) (Αρχιτεκτονικα.dxf). Area sheet 186.11 m2, plan 185.54 m2
+    "second": _sym([(0, 5.25, 1.5, 13.10), (1.5, 5.25, 7.25, 17.70)]) + [(7.25, 8.15, 11.05, 13.10)],     # 185.54 m2
     "attic": [(0, 5.25, 7.25, 13.10), (11.05, 5.25, 18.30, 13.10)],                                      # 2 x 56.9 m2 (81.23 m2 with height >= 1.80 m)
 }
 # semi-open spaces (ημιυπαίθριοι) and balconies (εξώστες) of the area calculation
-SEMI_OPEN = {"ground": [(7.35, 5.25, 10.95, 6.85)], "first": _sym([(0.5, 5.25, 7.25, 6.90)]), "second": [(7.35, 10.35, 10.95, 11.70)]}
+SEMI_OPEN = {"ground": [(7.35, 5.25, 10.95, 6.85)], "first": _sym([(0.5, 5.25, 7.25, 6.90)]), "second": [(7.35, 13.10, 10.95, 14.45)]}           # 2nd: ΗΜΙΥΠΑΙΘΡΙΟΣ behind the core
 BALCONY_TARGET = {"first": 58.92, "second": 96.06}
 
 
@@ -338,7 +340,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 slab = slab.buffer(0.06, join_style=2).buffer(-0.06, join_style=2)
                 if slab.geom_type == "MultiPolygon":
                     slab = max(slab.geoms, key=lambda g: g.area)
-            holes = [sbox(*r) for r in STAIR_HOLE + [LIFT_SHAFT]] + ([sbox(*r) for r in _private_stair_holes()] if st == "ground" else [])
+            holes = [sbox(*r) for r in STAIR_HOLE + [LIFT_SHAFT]] + ([sbox(*r) for r in _private_stair_holes()] if st == "ground" else []) + ([sbox(*r) for r in _attic_stair_holes()] if st == "attic" else [])
             slab_cut = slab.difference(unary_union(holes))
             add(f"Floor slab {st}", f"slab_{st}", _slab_mesh(slab_cut, z_floor - SLAB_T, z_floor), qty_override={"perimeter_m": round(slab.length, 3)})
             # floor finishes with the materials of the Rhino model: light stone tiles inside, dark grey tiles on balconies and terraces
@@ -536,6 +538,10 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     add("Eaves timber louvres", "pergola", trimesh.util.concatenate(slats), color="#8c6038", tex="wood_planks", tex_m=1.2,
         measure="face", landscape="wood_cladding_m2")
 
+    # --- internal stairs of the 2nd-floor flats up to their attic (Αρχιτεκτονικα.dxf: 17 risers, U with winders)
+    for side, nm in ((1, "Δ4"), (-1, "Δ5")):
+        steps, hh = _attic_stair_steps(L["second"], L["attic"], side)
+        add(f"Private stair {nm} second–attic", "stair_second", trimesh.util.concatenate([_tread_solid(p_, t_, L["second"], hh) for p_, t_ in steps]))
     # --- private stairs from the basement storerooms up to the ground-floor maisonettes Δ1 and Δ2 (A.01/A.02)
     for side, nm in ((1, "Δ1"), (-1, "Δ2")):
         add(f"Private stair {nm} basement–ground", "stair_basement", _private_stair(L["basement"], L["ground"], side))
@@ -626,6 +632,56 @@ def _private_stair_steps(z0: float, z1: float, side: int):
 def _private_stair(z0, z1, side):
     st, h = _private_stair_steps(z0, z1, side)
     return trimesh.util.concatenate([_tread_solid(p, t, z0, h) for p, t in st])
+
+
+ATTIC_UP_X, ATTIC_DN_X = (6.20, 7.00), (5.30, 6.20)       # internal stairs of the 2nd-floor flats up to the attic (Αρχιτεκτονικα.dxf)
+ATTIC_Y0, ATTIC_PIV, ATTIC_TOP = 10.30, (6.15, 12.05), 12.85
+
+
+def _attic_stair_steps(z0: float, z1: float, side: int):
+    """U-stair inside the 2nd-floor flats: steps 1–8 up along +y (x 6.20–7.00), winders 9–12 round the back, 13–16 back along -y
+    (x 5.30–6.20) and the arrival on the attic floor – 17 risers; mirrored for the east flat."""
+    n, t = 17, 0.25
+    h = (z1 - z0) / n
+    mx = (lambda x: x) if side == 1 else (lambda x: W - x)
+    st = []
+    for k in range(8):
+        y0 = ATTIC_Y0 + k * t
+        st.append(([(mx(ATTIC_UP_X[0]), y0), (mx(ATTIC_UP_X[1]), y0), (mx(ATTIC_UP_X[1]), y0 + t), (mx(ATTIC_UP_X[0]), y0 + t)], z0 + (k + 1) * h))
+    px, py = ATTIC_PIV
+    ring = [(ATTIC_UP_X[1], py), (ATTIC_UP_X[1], ATTIC_TOP), (ATTIC_DN_X[0], ATTIC_TOP), (ATTIC_DN_X[0], py)]
+    path = []                                                  # the outer edge of the winders, split in 4 equal angles
+    for a in range(5):
+        ang = math.pi * a / 4
+        dx, dy = math.cos(ang), math.sin(ang)
+        best = None
+        for (ax, ay), (bx, by) in zip(ring[:-1], ring[1:]):
+            ex, ey = bx - ax, by - ay
+            den = dx * ey - dy * ex
+            if abs(den) < 1e-9:
+                continue
+            u = ((ax - px) * ey - (ay - py) * ex) / den
+            v = ((ax - px) * dy - (ay - py) * dx) / den
+            if u > 0 and -1e-9 <= v <= 1 + 1e-9 and (best is None or u < best[0]):
+                best = (u, (px + u * dx, py + u * dy))
+        path.append(best[1])
+    corners = [(ATTIC_UP_X[1], ATTIC_TOP), (ATTIC_DN_X[0], ATTIC_TOP)]
+    for k in range(4):
+        a, b = path[k], path[k + 1]
+        poly = [(px, py), a] + [c for c in corners if min(math.atan2(a[1] - py, a[0] - px), math.atan2(b[1] - py, b[0] - px)) < math.atan2(c[1] - py, c[0] - px) < max(math.atan2(a[1] - py, a[0] - px), math.atan2(b[1] - py, b[0] - px))] + [b]
+        st.append(([(mx(x), y) for x, y in poly], z0 + (9 + k) * h))
+    for k in range(4):
+        y1 = py - k * t
+        st.append(([(mx(ATTIC_DN_X[0]), y1 - t), (mx(ATTIC_DN_X[1]), y1 - t), (mx(ATTIC_DN_X[1]), y1), (mx(ATTIC_DN_X[0]), y1)], z0 + (13 + k) * h))
+    return st, h
+
+
+def _attic_stair_holes():
+    out = []
+    for side in (1, -1):
+        for (x0, y0, x1, y1) in [(ATTIC_DN_X[0], 11.30, ATTIC_UP_X[1], ATTIC_TOP), (ATTIC_UP_X[0], ATTIC_Y0 + 0.75, ATTIC_UP_X[1], 11.30)]:
+            out.append((x0, y0, x1, y1) if side == 1 else (W - x1, y0, W - x0, y1))
+    return out
 
 
 def _private_stair_holes():

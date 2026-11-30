@@ -304,7 +304,7 @@ def test_demo_geometry_matches_permit_data():
     p = store_load()
     g3 = p["geometry3d"]
     # floor areas of the area calculation sheet (Δ.01): basement 330.27 + 13.68, ground 241.79, 1st 167.31, 2nd 186.11
-    for key, target in (("basement", 343.95), ("ground", 241.79), ("first", 171.49), ("second", 186.11)):   # 1st: DXF hall to y 14.45 (sheet 167.31)
+    for key, target in (("basement", 343.95), ("ground", 241.79), ("first", 171.49), ("second", 185.54)):   # 1st: DXF hall to y 14.45 (sheet 167.31)
         assert abs(g3["footprints"][key] - target) < 0.05, (key, g3["footprints"][key], target)
         assert demo._poly(demo.G[key]).geom_type == "Polygon", f"{key} footprint should be one connected shape"
     assert abs(g3["coverage_model_m2"] - 247.55) < 0.02                       # coverage = ground floor 241.79 + semi-open 5.76
