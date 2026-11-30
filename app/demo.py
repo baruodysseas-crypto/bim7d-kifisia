@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 52
+DEMO_REV = 54
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -270,12 +270,10 @@ def _roof_geometry() -> tuple[float, float, float]:
 
 def _roof_under(x: float, y: float) -> float:
     """Level of the underside of the pitched roof above the point (x, y) (eaves level outside the attic boxes)."""
-    z_e, z_r, tv = _roof_geometry()
     for (x0, y0, x1, y1) in G["attic"]:
         if x0 - 1e-6 <= x <= x1 + 1e-6 and y0 - 1e-6 <= y <= y1 + 1e-6:
-            xm, half = (x0 + x1) / 2, (x1 - x0) / 2
-            return z_e - tv + (z_r - z_e) * (1 - abs(x - xm) / half)
-    return z_e - tv
+            return LEVELS["attic"] + ROOF_BACK_Z - 0.35          # flat ceiling of the attic box
+    return LEVELS["attic"] + ROOF_BACK_Z - 0.35
 
 
 def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
@@ -424,12 +422,9 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         for (a, b) in _wall_segments(st_poly):
             total_len += math.dist(a, b)
             nm = "Retaining wall" if st == "basement" else "External wall"
-            gable = st == "attic" and abs(b[0] - a[0]) > abs(b[1] - a[1]) and max(a[1], b[1]) < 9.0   # street gable only
-            if st == "attic" and abs(b[0] - a[0]) > abs(b[1] - a[1]) and not gable:
-                wall_h = ROOF_BACK_Z                                    # back wall up to the hipped eaves
-            elif st == "attic":
-                wall_h = KNEE
-            asm = _wall_assembly(a, b, st_poly, z_floor, wall_h, wall_t, ext_ops, placed, _gable_top if gable else None)
+            if st == "attic":
+                wall_h = ROOF_BACK_Z                                    # white box of the attic, flat top (renders)
+            asm = _wall_assembly(a, b, st_poly, z_floor, wall_h, wall_t, ext_ops, placed, None)
             add(f"{nm} {st}", f"{'retwall' if st == 'basement' else 'wall'}_{st}", asm["wall"])
             for (m, nme, lay, props) in asm["lintels"] + asm["glazing"]:
                 add(nme, lay.replace("@", st), m, **props)
@@ -504,36 +499,22 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     z_e, z_r, _ = _roof_geometry()
     t_roof = T_ROOF
     roof_area = 0.0
-    zb = L["attic"] + ROOF_BACK_Z                                  # back eaves: above the doors to the roof terraces
+    # renders: the attic is a white box with a flat top (parapet) at +2.35 over its floor; a low two-pitch roof sits inside it,
+    # its eaves just under the parapet and its gable end showing to the back; a flat roof strip in front of it to the street
+    zp = L["attic"] + ROOF_BACK_Z
     for (x0, y0, x1, y1) in G["attic"]:
         xm = (x0 + x1) / 2
-        half = (x1 - x0) / 2
-        slope = math.hypot(half, z_r - z_e)
-        cosf = half / slope
-        tv = t_roof / cosf
-        for sx0, sx1 in ((x0, xm), (xm, x1)):
-            xo, xr = (sx0, sx1) if sx0 == x0 else (sx1, sx0)
-            vol = float(_prism([(xo, z_e), (xr, z_r), (xr, z_r - tv), (xo, z_e - tv)], y0, y1).volume)
-            roof_area += slope * (y1 - y0)
-        # renders: ridge front–back, small gable to the street, hipped to the back; grey shingles. Drawn as a thin shell of
-        # triangles (each extruded by the roof thickness), with the eaves and verge overhangs
-        k = (z_r - z_e) / half
-        xe0, xe1, ze = x0 - EAVES, x1 + EAVES, z_e - k * EAVES
-        yf, yb = y0 - VERGE, y1 + EAVES
-        kb = (z_r - zb) / (half + EAVES)
-        yr = yb - (z_r - zb) / max(kb, 1e-6)
-        P = lambda x, y, z: (x, y, z)
-        A, B = P(xe0, yf, ze), P(xm, yf, z_r)
-        C, D = P(xm, yr, z_r), P(xe0, yb, zb)
-        A2, D2 = P(xe1, yf, ze), P(xe1, yb, zb)
-        tris = [(A, B, C), (A, C, D), (A2, C, B), (A2, D2, C), (D, C, D2)]
-        shell = []
-        for t in tris:
-            pts = [list(v) for v in t] + [[v[0], v[1], v[2] - tv] for v in t]
-            shell.append(trimesh.convex.convex_hull(np.array(pts)))
-        add("Roof slab pitched", "roof", trimesh.util.concatenate(shell), color="#7c7f83", tex="shingles", tex_m=1.0,
-            qty_override={"plan_area_m2": round(2 * slope * (y1 - y0), 3), "thickness_m": t_roof,
-                          "perimeter_m": round(2 * (2 * slope + (y1 - y0)), 3), "volume_m3": round(2 * vol, 4)})
+        xi0, xi1 = x0 + 0.30, x1 - 0.30
+        half = xm - xi0
+        ze = zp - 0.10
+        slope = math.hypot(half, z_r - ze)
+        add("Roof flat slab attic", "slab_attic", _box_mesh(xi0, y0 + 0.30, zp - 0.35, xi1, y1 - 0.30, zp - 0.15), color="#f3f3f1")
+        roof = _prism([(xi0, ze), (xi1, ze), (xm, z_r)], y0 + 1.20, y1)
+        vol = float(_prism([(xi0, ze), (xi1, ze), (xm, z_r), (xm, z_r - T_ROOF), (xi0, ze - T_ROOF)], y0 + 1.20, y1).volume) if False else 2 * T_ROOF * slope * (y1 - y0 - 1.20)
+        add("Roof slab pitched", "roof", roof, color="#7c7f83", tex="shingles", tex_m=1.0,
+            qty_override={"plan_area_m2": round(2 * slope * (y1 - y0 - 1.20), 3), "thickness_m": T_ROOF,
+                          "perimeter_m": round(2 * (2 * slope + (y1 - y0 - 1.20)), 3), "volume_m3": round(vol, 4)})
+        roof_area += 2 * slope * (y1 - y0 - 1.20)
     meta["roof_slope_area_m2"] = round(roof_area, 2)
 
     # --- common stair of the core: U-shaped, 17 risers per floor (plans A.01/A.02); the lift shaft beside it
@@ -556,7 +537,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             continue
         add(f"Lift landing door {st}", "furniture_liftdoor", _box_mesh(xm - 0.45, y0 - 0.03, z, xm + 0.45, y0 + 0.03, z + 2.05), lift=True, color="#b7bfc6")
     # --- facade finishes of the Rhino model (renders): timber cladding of the stairwell front, eaves band with timber louvres
-    zt, (z_e, _zr, _) = L["attic"], _roof_geometry()
+    zt, z_e = L["attic"], L["attic"] + ROOF_BACK_Z - 0.40       # canopy flush with the top of the attic box
     # the timber panel between the two glass strips of the stairwell front (y 8.00–8.20 of A.03/A.04), from the 1st-floor slab up to
     # the roof of the stairwell; on the ground floor the entrance door itself is the timber part
     add("Timber cladding core front first-attic", "pergola", _box_mesh(8.25, 7.96, L["first"] - SLAB_T, 10.05, 8.00, zt + CORE_ROOF_DZ), color="#8c6038",
