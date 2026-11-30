@@ -886,6 +886,23 @@
 "sched_id": 46,
 "U": 2.124,
 "sched_area": 0.69
+},
+{
+"storey": "first",
+"type": "balcony_door",
+"n": [
+0,
+1
+],
+"line": 14.45,
+"c": 9.15,
+"w": 2.3,
+"h": 2.5,
+"sill": 0.0,
+"sched_id": null,
+"U": 1.6,
+"sched_area": null,
+"source": "aorofos.dxf"
 }
 ],
 "doors": {

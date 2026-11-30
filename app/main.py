@@ -235,7 +235,9 @@ def elements(pid: str, kind: str | None = None, storey: str | None = None, limit
     els = [e for e in p["elements"] if (not kind or e["kind"] == kind) and (not storey or e.get("storey") == storey)]
     out = [{"id": e["id"], "name": e["name"], "kind": e["kind"], "ifc_class": e["ifc_class"], "storey": e.get("storey"), "layer": e.get("layer"), "material": e.get("material"),
             "volume_m3": e["qty"].get("volume_m3"), "area_m2": e["qty"].get("face_area_m2") or e["qty"].get("area_m2") or e["qty"].get("plan_area_m2"),
-            "length_m": e["qty"].get("length_m"), "height_m": e["qty"].get("height_m"), "color": (e.get("props") or {}).get("color")} for e in els[:limit]]
+            "length_m": e["qty"].get("length_m"), "height_m": e["qty"].get("height_m"), "color": (e.get("props") or {}).get("color"),
+             "tex": (e.get("props") or {}).get("tex"), "tex_m": (e.get("props") or {}).get("tex_m"),
+             "tint": (e.get("props") or {}).get("tint")} for e in els[:limit]]
     return {"count": len(els), "elements": out, "kinds": ingest.KINDS}
 
 

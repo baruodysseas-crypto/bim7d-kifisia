@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 29
+DEMO_REV = 32
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -56,7 +56,9 @@ def _sym(rects):
 G = {
     "basement": _sym([(0, 0, 1.5, 15.55), (1.5, 0, 7.25, 20.35)]) + [(7.25, 0, 11.05, 16.65)],            # 343.9 m2 (330.27 + 13.68)
     "ground": _sym([(0, 5.25, 1.5, 15.55), (1.5, 5.25, 7.25, 20.35)]) + [(7.25, 6.85, 11.05, 16.65)],     # 241.79 m2
-    "first": _sym([(0, 6.90, 1.5, 13.10), (1.5, 6.90, 7.25, 17.70)]) + [(7.25, 6.90, 11.05, 13.35)],      # 167.31 m2
+    # first floor (one flat): the hall behind the core reaches the back wall at y 14.45 with the glass door to the terrace (DXF);
+    # the area sheet of the permit gives 167.31 m2 (core to 13.35), the DXF plan 171.49 m2
+    "first": _sym([(0, 6.90, 1.5, 13.10), (1.5, 6.90, 7.25, 17.70)]) + [(7.25, 6.90, 11.05, 14.45)],      # 171.49 m2
     "second": _sym([(0, 5.25, 1.5, 13.10), (1.5, 5.25, 7.25, 17.70)]) + [(7.25, 5.25, 11.05, 10.35)],     # 186.11 m2
     "attic": [(0, 5.25, 7.25, 13.10), (11.05, 5.25, 18.30, 13.10)],                                      # 2 x 56.9 m2 (81.23 m2 with height >= 1.80 m)
 }
@@ -323,6 +325,10 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             prev_st = STOREY_ORDER[si - 1]
             parts_poly = [prev, st_poly] + [semi[k] for k in (prev_st, st) if k in semi]
             dk = _deck(st)
+            if dk and si > 0:
+                below = _deck(STOREY_ORDER[si - 1])
+                if below:
+                    dk["planters"] = [g for g in dk["planters"] if not any(g.intersection(b).area > 0.5 * g.area for b in below["planters"])]
             if dk:                                                     # the cantilevers as hatched on the DXF (decks, planters, corner posts)
                 parts_poly += dk["deck"] + dk["planters"] + [sbox(*r) for r in dk["posts"]]
             elif st in balc:
@@ -335,6 +341,21 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             holes = [sbox(*r) for r in STAIR_HOLE + [LIFT_SHAFT]] + ([sbox(*r) for r in _private_stair_holes()] if st == "ground" else [])
             slab_cut = slab.difference(unary_union(holes))
             add(f"Floor slab {st}", f"slab_{st}", _slab_mesh(slab_cut, z_floor - SLAB_T, z_floor), qty_override={"perimeter_m": round(slab.length, 3)})
+            # floor finishes with the materials of the Rhino model: light stone tiles inside, dark grey tiles on balconies and terraces
+            inside = st_poly.difference(unary_union(holes))
+            outside = slab_cut.difference(st_poly)
+            if dk:
+                outside = outside.difference(unary_union(dk["planters"] + [sbox(*r) for r in dk["posts"]]))
+            out_tex = ("tile_light", 1.2) if st == "ground" else ("tile_dark", 0.6)      # light stone on the yards, dark grey tiles on the balconies (renders)
+            for nm_f, gpoly, tex, tm in (("Floor finish interior", inside, "tile_light", 1.2), ("Floor finish balcony", outside, *out_tex)):
+                gpoly = gpoly.buffer(-0.01, join_style=2)
+                if gpoly.is_empty or gpoly.area < 0.3:
+                    continue
+                try:
+                    fm = _slab_mesh(gpoly, z_floor, z_floor + 0.015)
+                except Exception:
+                    continue
+                add(f"{nm_f} {st}", "furniture_finish", fm, tex=tex, tex_m=tm, visual=True)
         # columns
         h_col = z_next - z_floor - SLAB_T
         if FR:
@@ -429,7 +450,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 for i, g in enumerate(dk["planters"]):
                     inner = g.buffer(-0.08, join_style=2)
                     # as in the renders: an RC box on the slab edge, clad in timber outside, planted
-                    add(f"Planter RC {st} {i + 1}", f"wall_{st}", _slab_mesh(g.difference(inner), z_floor, z_floor + 0.75), color="#7b5235",
+                    add(f"Planter RC {st} {i + 1}", "pergola", _slab_mesh(g.difference(inner), z_floor, z_floor + 0.75), color="#7b5235", tex="wood_planks", tex_m=1.2,
                         qty_override={"length_m": round(g.length / 2, 2)})
                     if not inner.is_empty:
                         add(f"Planter soil {st} {i + 1}", "land_vegetation_soil", _slab_mesh(inner, z_floor, z_floor + 0.68), color="#5b4632")
@@ -441,7 +462,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                     top = z_next - SLAB_T if (above or st != "second") else z_next
                     if st == "second":
                         top = z_next - 0.10
-                    add(f"Post P{i + 1} {st}", f"column_{st}", _box_mesh(x0, y0, z_floor, x1, y1, top), section_area_m2=round((x1 - x0) * (y1 - y0), 4), source="DXF κάτοψη")
+                    add(f"Post P{i + 1} {st}", f"column_{st}", _box_mesh(x0, y0, z_floor, x1, y1, top), section_area_m2=round((x1 - x0) * (y1 - y0), 4), source="DXF κάτοψη",
+                        **_frame_finish(x0, x1))
                 if st == "second" and dk["posts"]:
                     ps = dk["posts"]
                     for i, a in enumerate(ps):
@@ -451,7 +473,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                                 continue
                             x0, y0 = min(a[0], b[0]), min(a[1], b[1])
                             x1, y1 = max(a[2], b[2]), max(a[3], b[3])
-                            add(f"Frame beam {st} P{ps.index(a) + 1}-P{ps.index(b) + 1}", f"beam_{st}", _box_mesh(x0, y0, z_next - 0.45, x1, y1, z_next - 0.10), source="DXF κάτοψη δώματος")
+                            add(f"Frame beam {st} P{ps.index(a) + 1}-P{ps.index(b) + 1}", f"beam_{st}", _box_mesh(x0, y0, z_next - 0.45, x1, y1, z_next - 0.10), source="DXF κάτοψη δώματος",
+                                **_frame_finish(x0, x1))
 
     # --- attic: gable walls + two-pitch roof over each attic box (ridge +13.50 on the drawings)
     z_e, z_r, _ = _roof_geometry()
@@ -494,6 +517,20 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         if st == "attic" or z >= L["roof"]:
             continue
         add(f"Lift landing door {st}", "furniture_liftdoor", _box_mesh(xm - 0.45, y0 - 0.03, z, xm + 0.45, y0 + 0.03, z + 2.05), lift=True, color="#b7bfc6")
+    # --- facade finishes of the Rhino model (renders): timber cladding of the stairwell front, eaves band with timber louvres
+    zt, (z_e, _zr, _) = L["attic"], _roof_geometry()
+    add("Timber cladding core front ground-second", "pergola", _box_mesh(8.25, 6.80, L["ground"], 10.05, 6.84, L["second"]), color="#8c6038",
+        tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
+    add("Timber cladding core front second-attic", "pergola", _box_mesh(8.25, 5.21, L["second"], 10.05, 5.25, zt), color="#8c6038",
+        tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
+    panels = [(-1.20, 2.70), (3.07, 6.97), (7.35, 11.25), (11.35, 15.25), (15.62, 19.52)]   # timber louvre panels (Rhino layer doma)
+    band_y = (3.50, 5.25)
+    band = sbox(-1.36, band_y[0], 19.68, band_y[1]).difference(unary_union([sbox(xa, 3.66, xb, 4.56) for xa, xb in panels]))
+    add("Eaves band", "slab_attic", _slab_mesh(band, z_e - 0.20, z_e), color="#f3f3f1")
+    slats = [_box_mesh(xa, ys, z_e - 0.17, xb, ys + 0.10, z_e - 0.02) for xa, xb in panels for ys in (3.66, 3.86, 4.06, 4.26, 4.46)]
+    add("Eaves timber louvres", "pergola", trimesh.util.concatenate(slats), color="#8c6038", tex="wood_planks", tex_m=1.2,
+        measure="face", landscape="wood_cladding_m2")
+
     # --- private stairs from the basement storerooms up to the ground-floor maisonettes Δ1 and Δ2 (A.01/A.02)
     for side, nm in ((1, "Δ1"), (-1, "Δ2")):
         add(f"Private stair {nm} basement–ground", "stair_basement", _private_stair(L["basement"], L["ground"], side))
@@ -959,6 +996,13 @@ def _joined_partitions(st: str, rects: list, reach: float = 0.35) -> list[tuple[
     return out
 
 
+def _frame_finish(x0: float, x1: float) -> dict:
+    """Colour of the balcony frames as in the renders: white frame on the west wing, grey plaster frame on the east wing."""
+    if (x0 + x1) / 2 < W / 2:
+        return {"color": "#f3f3f1"}
+    return {"color": "#a4a8ab", "tex": "stucco", "tex_m": 1.5, "tint": "#ffffff"}
+
+
 def _deck(st: str) -> dict | None:
     """Cantilevers of a storey from the DXF plan (tools/import_plan_walls.py): floor-hatched deck polygons,
     planters (plant symbols) and the 40x40 posts at the balcony corners (hatched squares)."""
@@ -1418,6 +1462,10 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
     else:
         land_q = {}
         parts += land
+    for pt in parts:                                           # door leaves in the veneers of the Rhino model
+        if pt["layer"].startswith("door_") and "tex" not in pt["props"]:
+            dark = any(k in pt["name"].lower() for k in ("entrance", "garage", "external"))
+            pt["props"].update(tex="veneer_dark" if dark else "veneer_warm", tex_m=1.2)
     layer_map = {"foundation": "footing", "retwall_basement": "wall", "excavation": "site"}
     for pt in parts:
         for pre, kd in (("lintel_", "beam"), ("window_", "window"), ("door_", "door"), ("intwall_", "wall"), ("furniture_", "furniture")):

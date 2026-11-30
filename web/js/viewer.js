@@ -123,6 +123,7 @@ export class Viewer {
       o.renderOrder = glass ? 2 : 0;
       o.castShadow = !glass && kind !== "site"; o.receiveShadow = true;
       this._shakeable(o.material, kind);
+      if (id && elMap[id].tex) this._texture(o, elMap[id]);
       this.meshes.push(o);
       if (id) { if (!this.byId.has(id)) this.byId.set(id, []); this.byId.get(id).push(o); }
     });
@@ -143,6 +144,29 @@ export class Viewer {
     Object.assign(sc, { left: -half, right: half, top: half, bottom: -half, near: 0.5, far: r * 4 }); sc.updateProjectionMatrix();
     this.setClip(null); this.setMode("real");
     return { min: box.min.y, max: box.max.y };
+  }
+
+  // real materials of the Rhino model (wood, tiles, plaster): world-space box mapping, so a texture keeps its real size (tex_m metres
+  // per repeat) on every face whatever the element's shape
+  _texture(o, e) {
+    const g0 = o.geometry, g = g0.index ? g0.toNonIndexed() : g0, P = g.attributes.position, s = e.tex_m || 1.0;
+    o.updateMatrixWorld(true);
+    const uv = new Float32Array(P.count * 2), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+    for (let i = 0; i < P.count; i += 3) {
+      a.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(P, i + 1).applyMatrix4(o.matrixWorld); c.fromBufferAttribute(P, i + 2).applyMatrix4(o.matrixWorld);
+      n.subVectors(c, b).cross(new THREE.Vector3().subVectors(a, b)); const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+      [a, b, c].forEach((v, k) => {
+        const j = (i + k) * 2;
+        if (ay >= ax && ay >= az) { uv[j] = v.x / s; uv[j + 1] = v.z / s; }          // floors and tops
+        else if (ax >= az) { uv[j] = v.z / s; uv[j + 1] = v.y / s; }                 // faces along x
+        else { uv[j] = v.x / s; uv[j + 1] = v.y / s; }                                // faces along z
+      });
+    }
+    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); o.geometry = g; if (g !== g0) g0.dispose();
+    Viewer.TEX = Viewer.TEX || {};
+    let t = Viewer.TEX[e.tex];
+    if (!t) { t = new THREE.TextureLoader().load(`/static/textures/${e.tex}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; Viewer.TEX[e.tex] = t; }
+    o.userData.tex = t;
   }
 
   // vertex-shader shear: the building sways with the ground motion; site and excavation outline stay still
@@ -172,6 +196,9 @@ export class Viewer {
       mat.opacity = glass ? GLASS_OPACITY : 1; mat.transparent = glass; mat.depthWrite = !glass; mat.emissive?.set(0x000000);
       let col = KIND_COLORS[e.kind] || "#c0c0c0";
       if (mode === "real" || (mode === "4d" && e.color)) col = e.color || col;
+      const tex = mode === "real" && m.userData.tex ? m.userData.tex : null;
+      if (mat.map !== tex) { mat.map = tex; mat.needsUpdate = true; }
+      if (tex) col = e.tint || "#ffffff";
       if (mode === "storey") col = e.storey != null ? STOREY_PAL[idx[e.storey] % STOREY_PAL.length] : "#c9d6b0";
       else if (mode === "4d" && data) {
         const st = data[m.userData.eid] || "done";
