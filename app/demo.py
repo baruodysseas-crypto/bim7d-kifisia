@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 48
+DEMO_REV = 49
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -580,6 +580,26 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 add(f"Canopy louvres attic {'west' if side == 1 else 'east'}", "pergola",
                     trimesh.util.concatenate([_box_mesh(r[0], r[1], za - SLAB_T + 0.04, r[2], r[3], za - 0.03) for r in sl]),
                     color="#8c6038", tex="wood_planks", tex_m=1.2, measure="face", landscape="wood_cladding_m2")
+
+    # --- front balconies of the attic (renders): the attic floor runs out over the 2nd-floor front cantilevers in front of the
+    # attic glazing, with a frameless glass balustrade along the front and the sides
+    d2 = _deck("second")
+    if d2:
+        front = unary_union(d2["deck"] + d2["planters"] + [sbox(*r) for r in d2["posts"]]).buffer(0.06, join_style=2).buffer(-0.06, join_style=2)
+        for xa, xb, nm in ((-2.0, 7.25, "west"), (11.05, 21.0, "east")):
+            b = front.intersection(sbox(xa, 0.0, xb, 5.25))
+            if b.area < 1.0:
+                continue
+            b = max(getattr(b, "geoms", [b]), key=lambda g: g.area)
+            x0, y0, x1, y1 = b.bounds
+            add(f"Balcony slab attic {nm}", "slab_attic", _box_mesh(x0, y0, za - SLAB_T, x1, 5.25, za))
+            add(f"Floor finish balcony attic {nm}", "furniture_finish", _box_mesh(x0 + 0.02, y0 + 0.02, za, x1 - 0.02, 5.25, za + 0.015),
+                tex="tile_dark", tex_m=0.6, visual=True)
+            g = [_box_mesh(x0, y0, za, x1, y0 + 0.04, za + 1.05)]
+            for xe in (x0, x1 - 0.04):
+                if (nm == "west" and xe == x0) or (nm == "east" and xe != x0):
+                    g.append(_box_mesh(xe, y0, za, xe + 0.04, 5.25, za + 1.05))
+            add(f"Glass balustrade attic {nm}", "railing_attic", trimesh.util.concatenate(g))
 
     # --- loggias of Δ4/Δ5 behind the core on the 2nd floor (Rhino): split by a wall in the middle, a beam across the open side,
     # open to the sky above
