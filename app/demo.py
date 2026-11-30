@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 51
+DEMO_REV = 52
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -256,6 +256,7 @@ def _oriented_box(p, q, z0, h, t) -> trimesh.Trimesh:
 
 
 T_ROOF = 0.20
+ROOF_BACK_Z = 2.35                 # back eaves of the hipped attic roofs above the attic floor (doors 2.05 to the roof terraces)
 EAVES, VERGE = 0.40, 0.20          # roof overhangs drawn in the 3D model (eaves / verge)
 
 
@@ -423,7 +424,11 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         for (a, b) in _wall_segments(st_poly):
             total_len += math.dist(a, b)
             nm = "Retaining wall" if st == "basement" else "External wall"
-            gable = st == "attic" and abs(b[0] - a[0]) > abs(b[1] - a[1])          # attic walls along x carry the gable
+            gable = st == "attic" and abs(b[0] - a[0]) > abs(b[1] - a[1]) and max(a[1], b[1]) < 9.0   # street gable only
+            if st == "attic" and abs(b[0] - a[0]) > abs(b[1] - a[1]) and not gable:
+                wall_h = ROOF_BACK_Z                                    # back wall up to the hipped eaves
+            elif st == "attic":
+                wall_h = KNEE
             asm = _wall_assembly(a, b, st_poly, z_floor, wall_h, wall_t, ext_ops, placed, _gable_top if gable else None)
             add(f"{nm} {st}", f"{'retwall' if st == 'basement' else 'wall'}_{st}", asm["wall"])
             for (m, nme, lay, props) in asm["lintels"] + asm["glazing"]:
@@ -499,24 +504,36 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     z_e, z_r, _ = _roof_geometry()
     t_roof = T_ROOF
     roof_area = 0.0
+    zb = L["attic"] + ROOF_BACK_Z                                  # back eaves: above the doors to the roof terraces
     for (x0, y0, x1, y1) in G["attic"]:
         xm = (x0 + x1) / 2
         half = (x1 - x0) / 2
         slope = math.hypot(half, z_r - z_e)
         cosf = half / slope
-        tv = t_roof / cosf                                        # vertical thickness of a panel of thickness t_roof
+        tv = t_roof / cosf
         for sx0, sx1 in ((x0, xm), (xm, x1)):
-            xo, xr = (sx0, sx1) if sx0 == x0 else (sx1, sx0)      # eaves side, ridge side
-            sec = [(xo, z_e), (xr, z_r), (xr, z_r - tv), (xo, z_e - tv)]
-            vol = float(_prism(sec, y0, y1).volume)
-            # drawn with a 0.40 m eaves and 0.20 m verge overhang (as built): the roof edge then sits over the walls instead of sharing their faces
-            sgn = -1.0 if xo < xr else 1.0
-            k = (z_r - z_e) / abs(xr - xo)
-            xo2 = xo + sgn * EAVES
-            sec2 = [(xo2, z_e - k * EAVES), (xr, z_r), (xr, z_r - tv), (xo2, z_e - k * EAVES - tv)]
-            add("Roof slab pitched", "roof", _prism(sec2, y0 - VERGE, y1 + VERGE), qty_override={"plan_area_m2": round(slope * (y1 - y0), 3), "thickness_m": t_roof,
-                                                                              "perimeter_m": round(2 * (slope + (y1 - y0)), 3), "volume_m3": round(vol, 4)})
+            xo, xr = (sx0, sx1) if sx0 == x0 else (sx1, sx0)
+            vol = float(_prism([(xo, z_e), (xr, z_r), (xr, z_r - tv), (xo, z_e - tv)], y0, y1).volume)
             roof_area += slope * (y1 - y0)
+        # renders: ridge front–back, small gable to the street, hipped to the back; grey shingles. Drawn as a thin shell of
+        # triangles (each extruded by the roof thickness), with the eaves and verge overhangs
+        k = (z_r - z_e) / half
+        xe0, xe1, ze = x0 - EAVES, x1 + EAVES, z_e - k * EAVES
+        yf, yb = y0 - VERGE, y1 + EAVES
+        kb = (z_r - zb) / (half + EAVES)
+        yr = yb - (z_r - zb) / max(kb, 1e-6)
+        P = lambda x, y, z: (x, y, z)
+        A, B = P(xe0, yf, ze), P(xm, yf, z_r)
+        C, D = P(xm, yr, z_r), P(xe0, yb, zb)
+        A2, D2 = P(xe1, yf, ze), P(xe1, yb, zb)
+        tris = [(A, B, C), (A, C, D), (A2, C, B), (A2, D2, C), (D, C, D2)]
+        shell = []
+        for t in tris:
+            pts = [list(v) for v in t] + [[v[0], v[1], v[2] - tv] for v in t]
+            shell.append(trimesh.convex.convex_hull(np.array(pts)))
+        add("Roof slab pitched", "roof", trimesh.util.concatenate(shell), color="#7c7f83", tex="shingles", tex_m=1.0,
+            qty_override={"plan_area_m2": round(2 * slope * (y1 - y0), 3), "thickness_m": t_roof,
+                          "perimeter_m": round(2 * (2 * slope + (y1 - y0)), 3), "volume_m3": round(2 * vol, 4)})
     meta["roof_slope_area_m2"] = round(roof_area, 2)
 
     # --- common stair of the core: U-shaped, 17 risers per floor (plans A.01/A.02); the lift shaft beside it
@@ -616,9 +633,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     # the back wall of the attic, timber slats running front–back
     zp = za + 2.60
     for x0p, x1p, nm in ((1.48, 7.27, "west"), (11.03, 16.82, "east")):
-        frame = [_box_mesh(x0p, 15.249, za, x0p + 0.25, 15.499, zp), _box_mesh(x1p - 0.25, 15.249, za, x1p, 15.499, zp),
-                 _box_mesh(x0p, 15.249, zp - 0.25, x1p, 15.499, zp),                                   # front beam
-                 _box_mesh(x0p, 13.10, zp - 0.25, x0p + 0.25, 15.249, zp), _box_mesh(x1p - 0.25, 13.10, zp - 0.25, x1p, 15.249, zp)]
+        frame = [_box_mesh(x0p, 13.10, za, x0p + 0.25, 15.499, zp), _box_mesh(x1p - 0.25, 13.10, za, x1p, 15.499, zp),   # side walls
+                 _box_mesh(x0p, 15.249, zp - 0.25, x1p, 15.499, zp)]                                   # front beam
         add(f"Pergola frame attic {nm}", "pergola", trimesh.util.concatenate(frame), color="#f3f3f1", landscape="visual", measure="count")
         slats = [_box_mesh(x, 13.10, zp - 0.17, x + 0.06, 15.249, zp - 0.02) for x in np.arange(x0p + 0.35, x1p - 0.30, 0.16)]
         add(f"Pergola slats attic {nm}", "pergola", trimesh.util.concatenate(slats), color="#8c6038", tex="wood_planks", tex_m=1.2,
