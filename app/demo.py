@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 50
+DEMO_REV = 51
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -607,6 +607,22 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             gm = _glass_gaps(b, boxes, [], za)
             if gm is not None:
                 add(f"Glass balustrade attic {nm}", "railing_attic", gm)
+
+    # --- the eaves canopy turns down both sides in a Γ (renders): plain concrete, no louvres, over the side balconies of the attic
+    for xa, xb in ((-1.60, 0.0), (18.30, 19.80)):
+        add("Eaves band side", "slab_attic", _box_mesh(xa, 5.25, z_e, xb, 13.10, z_e + 0.40), color="#f3f3f1")
+
+    # --- pergolas on the back roof terraces of the attic (A.05 posts 25x25 at y 15.25, renders): white frame on the two posts and
+    # the back wall of the attic, timber slats running front–back
+    zp = za + 2.60
+    for x0p, x1p, nm in ((1.48, 7.27, "west"), (11.03, 16.82, "east")):
+        frame = [_box_mesh(x0p, 15.249, za, x0p + 0.25, 15.499, zp), _box_mesh(x1p - 0.25, 15.249, za, x1p, 15.499, zp),
+                 _box_mesh(x0p, 15.249, zp - 0.25, x1p, 15.499, zp),                                   # front beam
+                 _box_mesh(x0p, 13.10, zp - 0.25, x0p + 0.25, 15.249, zp), _box_mesh(x1p - 0.25, 13.10, zp - 0.25, x1p, 15.249, zp)]
+        add(f"Pergola frame attic {nm}", "pergola", trimesh.util.concatenate(frame), color="#f3f3f1", landscape="visual", measure="count")
+        slats = [_box_mesh(x, 13.10, zp - 0.17, x + 0.06, 15.249, zp - 0.02) for x in np.arange(x0p + 0.35, x1p - 0.30, 0.16)]
+        add(f"Pergola slats attic {nm}", "pergola", trimesh.util.concatenate(slats), color="#8c6038", tex="wood_planks", tex_m=1.2,
+            measure="face", landscape="wood_cladding_m2")
 
     # --- loggias of Δ4/Δ5 behind the core on the 2nd floor (Rhino): split by a wall in the middle, a beam across the open side,
     # open to the sky above
