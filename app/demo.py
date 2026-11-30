@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 54
+DEMO_REV = 55
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1545,10 +1545,20 @@ def real_parts() -> list[dict]:
             pr.update(landscape="wood_cladding_m2", measure="half_area")        # timber planks of the facades: both faces of each plank in the mesh
         nm = re.sub(r"[^\w.-]+", "_", it["material"]).strip("_")[:40]
         out.append({"name": f"real {it['kind']} {it['layer']} {nm} {i}", "layer": f"land_{it['kind']}_real_{i}", "mesh": m, "props": pr})
-    return out + _vegetation(d, V)
+    return out + _vegetation(d, V, [p["mesh"] for p in out if p["layer"].startswith("land_site_real")])
 
 
-def _vegetation(d, V) -> list[dict]:
+def _bldg_outline():
+    """Plan of the building with all its cantilevers (for keeping the planting out of it)."""
+    polys = [_poly(G[st]) for st in STOREY_ORDER]
+    for st in ("first", "second"):
+        dk = _deck(st)
+        if dk:
+            polys += dk["deck"] + dk["planters"] + [sbox(*r) for r in dk["posts"]]
+    return unary_union(polys).buffer(0.05)
+
+
+def _vegetation(d, V, ground_meshes=()) -> list[dict]:
     """Trees and shrubs at the places of the Rhino planting, rebuilt dense: every tree crown found in the leaf cloud gets a trunk and a
     layered crown, every patch of low planting gets round shrubs side by side (hedges); foliage texture on all of them."""
     from scipy import ndimage
@@ -1556,6 +1566,8 @@ def _vegetation(d, V) -> list[dict]:
     P = np.vstack([V[it["v0"]:it["v0"] + it["nv"]] for it in idx if it["layer"] in ("khpos", "ισογειο") and it["kind"] == "vegetation"]).astype(np.float64)
     out: list[dict] = []
     rng = np.random.default_rng(11)
+    global BLDG
+    BLDG = _bldg_outline()
     leaf = dict(color="#4f7a34", tex="foliage", tex_m=0.9, source="Rhino 3d.3dm (θέσεις)", landscape="visual", measure="count")
     # --- trees: crowns are the local maxima of the height of the tall leaves (1 m cells, 5 m neighbourhood)
     Q = P[P[:, 2] > 2.6]
@@ -1573,8 +1585,26 @@ def _vegetation(d, V) -> list[dict]:
             continue
         top, base = float(Z[i, j]), float(near[:, 2].min())
         r = float(min(3.0, np.percentile(np.hypot(near[:, 0] - cx, near[:, 1] - cy), 85)))
-        g = float(P[(abs(P[:, 0] - cx) < 4) & (abs(P[:, 1] - cy) < 4)][:, 2].min())
-        g = min(g, base - 1.0)
+        # stand on the real ground of the Rhino site (ray straight down), not on the lowest leaf
+        g = None
+        for gm in ground_meshes:
+            try:
+                hit, _, _ = gm.ray.intersects_location([[cx, cy, 50.0]], [[0, 0, -1.0]])
+            except Exception:
+                hit = []
+            for h in hit:
+                g = h[2] if g is None else max(g, h[2])
+        if g is None:
+            g = LEVELS["ground"] - 0.15
+        # keep the crown out of the building: its radius stops 0.3 m short of the walls and cantilevers; a tree that would stand
+        # inside them is dropped
+        dist = BLDG.distance(Point(cx, cy))
+        if dist < 1.0:
+            continue
+        r = min(r, dist - 0.3)
+        if top - g < 3.0:
+            continue
+        base = max(base, g + 1.8)
         trees.append((cx, cy, r))
         trunk = trimesh.creation.cylinder(radius=0.16, height=top - g - 0.5, sections=10)
         trunk.apply_translation((cx, cy, g + (top - g - 0.5) / 2))
@@ -1621,12 +1651,16 @@ def _vegetation(d, V) -> list[dict]:
             continue
         bs = []
         for i, j in cells:
+            if BLDG.contains(Point(x0 + (i + 0.5) * c, y0 + (j + 0.5) * c)):
+                continue                                       # no shrub inside the building
             zb, zt = Zb[i, j], Zt[i, j]
             h = max(0.5, zt - zb)
             b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
             b.apply_scale((0.42 * rng.uniform(0.9, 1.15), 0.42 * rng.uniform(0.9, 1.15), h / 2 * 1.05))
             b.apply_translation((x0 + (i + 0.5) * c + rng.uniform(-0.08, 0.08), y0 + (j + 0.5) * c + rng.uniform(-0.08, 0.08), zb + h / 2))
             bs.append(b)
+        if not bs:
+            continue
         out.append({"name": f"Shrubs {k}", "layer": "land_vegetation_shrub", "mesh": trimesh.util.concatenate(bs),
                     "props": dict(leaf, color="#56803a", tex_m=0.7, measure="count", landscape="visual")})
     return out
