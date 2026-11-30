@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 35
+DEMO_REV = 36
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -529,9 +529,10 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     add("Slat fence entrance path", "fence", trimesh.util.concatenate(slats_f), color="#2f3336", landscape="fence_m", measure="length")
     panels = [(-1.20, 2.70), (3.07, 6.97), (7.35, 11.25), (11.35, 15.25), (15.62, 19.52)]   # timber louvre panels (Rhino layer doma)
     band_y = (3.50, 5.25)
-    band = sbox(-1.36, band_y[0], 19.68, band_y[1]).difference(unary_union([sbox(xa, 3.66, xb, 4.56) for xa, xb in panels]))
-    add("Eaves band", "slab_attic", _slab_mesh(band, z_e - 0.20, z_e), color="#f3f3f1")
-    slats = [_box_mesh(xa, ys, z_e - 0.17, xb, ys + 0.10, z_e - 0.02) for xa, xb in panels for ys in (3.66, 3.86, 4.06, 4.26, 4.46)]
+    band = sbox(-1.60, band_y[0], 19.80, band_y[1]).difference(unary_union([sbox(xa, 3.66, xb, 4.56) for xa, xb in panels]))
+    # canopy (ΣΤΕΓΑΣΤΡΟ, roof plan and front elevation of the permit): 0.40 m thick, on the attic walls, full width -1.6 … 19.8
+    add("Eaves band", "slab_attic", _slab_mesh(band, z_e, z_e + 0.40), color="#f3f3f1")
+    slats = [_box_mesh(xa, ys, z_e + 0.12, xb, ys + 0.10, z_e + 0.30) for xa, xb in panels for ys in (3.66, 3.86, 4.06, 4.26, 4.46)]
     add("Eaves timber louvres", "pergola", trimesh.util.concatenate(slats), color="#8c6038", tex="wood_planks", tex_m=1.2,
         measure="face", landscape="wood_cladding_m2")
 
