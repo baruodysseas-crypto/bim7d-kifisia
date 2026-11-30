@@ -5,7 +5,7 @@ layer «ΠΡΟΤΕΙΝΟΜΕΝΟΣ ΦΟ» (cyan, hatched). Every pair of paralle
 rectangle, in the local frame of the model (x along the front, y towards the back, metres). The plans are stacked in the DXF:
 each storey is located by its Π-shaped lift wall (K15, 1.90 × 1.95 m), whose corner is at (9.40, 11.15) in the model.
 
-usage:  python tools/import_plan_walls.py Drawing1.dxf
+usage:  python tools/import_plan_walls.py Αρχιτεκτονικα.dxf
 """
 import json
 import sys
@@ -15,7 +15,8 @@ import ezdxf
 
 LIFT_CORNER = (9.40, 11.15)
 # DXF position of the lift wall (lower-left corner) of each storey's plan (from top to bottom of the drawing)
-ANCHORS = {"basement": (2687.244, 1928.19), "ground": (2687.69, 1898.747), "first": (2687.508, 1874.614), "second": (2687.508, 1850.388)}
+ANCHORS = {"basement": (2280.094, 1785.773), "ground": (2279.449, 1759.748), "first": (2279.449, 1736.403),
+           "second": (2279.449, 1712.177), "attic": (2279.449, 1688.548)}       # Αρχιτεκτονικα.dxf (A.01–A.05)
 
 
 def load(path):

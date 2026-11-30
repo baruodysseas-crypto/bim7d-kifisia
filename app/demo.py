@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 37
+DEMO_REV = 39
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -341,6 +341,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 if slab.geom_type == "MultiPolygon":
                     slab = max(slab.geoms, key=lambda g: g.area)
             holes = [sbox(*r) for r in STAIR_HOLE + [LIFT_SHAFT]] + ([sbox(*r) for r in _private_stair_holes()] if st == "ground" else []) + ([sbox(*r) for r in _attic_stair_holes()] if st == "attic" else [])
+            if st == "attic":                                          # no attic floor over the stairwell: it rises to its own roof
+                holes.append(sbox(*CORE_ATTIC))
             slab_cut = slab.difference(unary_union(holes))
             add(f"Floor slab {st}", f"slab_{st}", _slab_mesh(slab_cut, z_floor - SLAB_T, z_floor), qty_override={"perimeter_m": round(slab.length, 3)})
             # floor finishes with the materials of the Rhino model: light stone tiles inside, dark grey tiles on balconies and terraces
@@ -504,6 +506,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
 
     # --- common stair of the core: U-shaped, 17 risers per floor (plans A.01/A.02); the lift shaft beside it
     for si, st in enumerate(STOREY_ORDER[:-1]):
+        if st == "second":                                     # the common stair ends on the 2nd floor (sections of A.06/A.07):
+            continue                                           # the flats reach their attic by their own stairs
         z0, z1 = L[st], L[STOREY_ORDER[si + 1]]
         fa, land, fb = _core_stair(z0, z1)
         add(f"Stair flight {st} A", f"stair_{st}", fa)
@@ -523,7 +527,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     zt, (z_e, _zr, _) = L["attic"], _roof_geometry()
     add("Timber cladding core front ground-second", "pergola", _box_mesh(8.25, 6.80, L["ground"], 10.05, 6.84, L["second"]), color="#8c6038",
         tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
-    add("Timber cladding core front second-attic", "pergola", _box_mesh(8.25, 5.21, L["second"], 10.05, 5.25, zt), color="#8c6038",
+    add("Timber cladding core front second-attic", "pergola", _box_mesh(8.25, 7.96, L["second"], 10.05, 8.00, zt + CORE_ROOF_DZ), color="#8c6038",
         tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
     # dark slat fence between the entrance path and the east yard (renders): 40x40 slats every 10 cm, 1.60 m high
     slats_f = [_box_mesh(11.03, y, L["ground"], 11.07, y + 0.04, L["ground"] + 1.60) for y in np.arange(1.30, 5.20, 0.10)]
@@ -537,6 +541,15 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     slats = [_box_mesh(xa, ys, z_e + 0.12, xb, ys + 0.10, z_e + 0.30) for xa, xb in panels for ys in (3.66, 3.86, 4.06, 4.26, 4.46)]
     add("Eaves timber louvres", "pergola", trimesh.util.concatenate(slats), color="#8c6038", tex="wood_planks", tex_m=1.2,
         measure="face", landscape="wood_cladding_m2")
+
+    # --- stairwell above the 2nd floor (attic plan A.05 and sections): its walls rise past the attic floor to the roof of the
+    # stairwell (ΔΩΜΑ ΚΛΙΜΑΚΟΣΤΑΣΙΟΥ) at +11.35 of the drawings; front wall with the window 8.25–10.05, back wall on the Π of the lift
+    za, zr = L["attic"], L["attic"] + CORE_ROOF_DZ
+    add("Stairwell wall front attic", "wall_attic", trimesh.util.concatenate([_box_mesh(7.25, 8.00, za - SLAB_T, 8.25, 8.20, zr - SLAB_T),
+        _box_mesh(10.05, 8.00, za - SLAB_T, 11.05, 8.20, zr - SLAB_T), _box_mesh(8.25, 8.00, za - SLAB_T, 10.05, 8.20, za + 0.10)]))
+    add("Window stairwell attic", "window_attic", _box_mesh(8.25, 8.07, za + 0.10, 10.05, 8.13, zr - SLAB_T - 0.10), color="#9fc3d6")
+    add("Stairwell wall back attic", "wall_attic", _box_mesh(7.25, 12.85, za - SLAB_T, 11.05, 13.10, zr - SLAB_T))
+    add("Roof slab stairwell", "slab_attic", _box_mesh(7.00, 8.00, zr - SLAB_T, 11.30, 13.10, zr), color="#f3f3f1")
 
     # --- internal stairs of the 2nd-floor flats up to their attic (Αρχιτεκτονικα.dxf: 17 risers, U with winders)
     for side, nm in ((1, "Δ4"), (-1, "Δ5")):
@@ -634,6 +647,8 @@ def _private_stair(z0, z1, side):
     return trimesh.util.concatenate([_tread_solid(p, t, z0, h) for p, t in st])
 
 
+CORE_ATTIC = (7.25, 8.15, 11.05, 13.10)                      # stairwell above the 2nd floor (no attic floor there)
+CORE_ROOF_DZ = 1.05                                          # its roof: +11.35 of the drawings = attic floor (+10.30) + 1.05
 ATTIC_UP_X, ATTIC_DN_X = (6.20, 7.00), (5.30, 6.20)       # internal stairs of the 2nd-floor flats up to the attic (Αρχιτεκτονικα.dxf)
 ATTIC_Y0, ATTIC_PIV, ATTIC_TOP = 10.30, (6.15, 12.05), 12.85
 
