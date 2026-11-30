@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 45
+DEMO_REV = 46
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -443,7 +443,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 # glass balustrades where the plan draws them (layer GYALI), 1.05 m high
                 for i, g in enumerate(dk["glass"]):
                     add(f"Glass balustrade {st}", f"railing_{st}", _slab_mesh(g, z_floor, z_floor + 1.05))
-            elif st != "ground" and terrace.area > 0.5:
+            elif st not in ("ground", "attic") and terrace.area > 0.5:      # attic: only the glass drawn on A.05
                 edge = terrace.boundary.intersection(slab.boundary)
                 lines = [edge] if edge.geom_type == "LineString" else list(getattr(edge, "geoms", []))
                 for ln in lines:
