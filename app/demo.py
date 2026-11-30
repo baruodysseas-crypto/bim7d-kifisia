@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 61
+DEMO_REV = 63
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -344,7 +344,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             holes = [sbox(*r) for r in STAIR_HOLE + [LIFT_SHAFT]] + ([sbox(*r) for r in _private_stair_holes()] if st == "ground" else []) + ([sbox(*r) for r in _attic_stair_holes()] if st == "attic" else [])
             if st == "attic":                                          # no attic floor over the stairwell: it rises to its own roof
                 holes.append(sbox(*CORE_ATTIC))
-                holes.append(sbox(7.35, 13.10, 10.95, 14.25))            # open to the sky over the 2nd-floor loggias behind the core (Rhino)
+                holes.append(sbox(7.35, 13.10, 10.95, 14.45))            # open to the sky over the 2nd-floor loggias behind the core (Rhino)
             slab_cut = slab.difference(unary_union(holes))
             add(f"Floor slab {st}", f"slab_{st}", _slab_mesh(slab_cut, z_floor - SLAB_T, z_floor), qty_override={"perimeter_m": round(slab.length, 3)})
             # floor finishes with the materials of the Rhino model: light stone tiles inside, dark grey tiles on balconies and terraces
@@ -611,7 +611,9 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             b = b.buffer(0.03, join_style=2).buffer(-0.03, join_style=2)
             if b.area < 1.0:
                 continue
-            b = _straighten(max(getattr(b, "geoms", [b]), key=lambda g: g.area))
+            b = max(getattr(b, "geoms", [b]), key=lambda g: g.area)
+            b = sbox(*b.bounds).difference(boxes)                     # one clean L, straight sides, no jogs
+            b = max(getattr(b, "geoms", [b]), key=lambda g: g.area)
             add(f"Balcony slab attic {nm}", "slab_attic", _slab_mesh(b, za - SLAB_T, za))
             add(f"Floor finish balcony attic {nm}", "furniture_finish", _slab_mesh(b.buffer(-0.02, join_style=2), za, za + 0.015),
                 tex="tile_dark", tex_m=0.6, visual=True)
@@ -1275,12 +1277,11 @@ def _straighten(poly, tol: float = 0.09):
 
 
 def _glass_gaps(slab, walls, cover, z: float, h: float = 1.05, t: float = 0.03):
-    """Frameless glass balustrade along the free edges of a slab: straight panes set 3 cm in from the edge, running from wall /
-    post / planter to wall / post / planter. Returns one mesh or None."""
+    """Frameless glass balustrade along the free edges of a slab: a band 2–5 cm in from the edge (mitred at the corners, so two
+    panes meet cleanly), on every edge not taken by a wall, and stopping exactly at the planters / posts / walls it meets."""
     from shapely.geometry import LineString
-    cov = unary_union([g.buffer(0.01) for g in cover]) if cover else None
     wb = walls.boundary.buffer(0.012)
-    ms = []
+    pieces = []
     for poly in getattr(slab, "geoms", [slab]):
         c = list(poly.exterior.coords)
         for a, b in zip(c[:-1], c[1:]):
@@ -1288,20 +1289,19 @@ def _glass_gaps(slab, walls, cover, z: float, h: float = 1.05, t: float = 0.03):
             if seg.length < 0.3:
                 continue
             free = seg.difference(wb)
-            if cov is not None:
-                free = free.difference(cov)
             for piece in getattr(free, "geoms", [free]):
-                if piece.is_empty or piece.length < 0.25 or piece.geom_type != "LineString":
-                    continue
-                (x0, y0), (x1, y1) = piece.coords[0], piece.coords[-1]
-                ln = math.dist((x0, y0), (x1, y1))
-                ux, uy = (x1 - x0) / ln, (y1 - y0) / ln
-                nx, ny = -uy, ux                                     # inward normal (exterior ring is counter-clockwise)
-                if not poly.contains(Point((x0 + x1) / 2 + nx * 0.05, (y0 + y1) / 2 + ny * 0.05)):
-                    nx, ny = -nx, -ny
-                q = [(x0 + nx * 0.02, y0 + ny * 0.02), (x1 + nx * 0.02, y1 + ny * 0.02),
-                     (x1 + nx * (0.02 + t), y1 + ny * (0.02 + t)), (x0 + nx * (0.02 + t), y0 + ny * (0.02 + t))]
-                ms.append(_slab_mesh(Polygon(q), z, z + h))
+                if not piece.is_empty and piece.geom_type == "LineString" and piece.length >= 0.25:
+                    pieces.append(piece.buffer(0.10, cap_style=3, join_style=2))
+    if not pieces:
+        return None
+    strip = slab.buffer(-0.02, join_style=2).difference(slab.buffer(-(0.02 + t), join_style=2))
+    region = strip.intersection(unary_union(pieces)).difference(walls)
+    if cover:
+        region = region.difference(unary_union(cover))
+    ms = []
+    for g in getattr(region, "geoms", [region]):
+        if g.geom_type == "Polygon" and g.area > 0.004:
+            ms.append(_slab_mesh(g, z, z + h))
     return trimesh.util.concatenate(ms) if ms else None
 
 

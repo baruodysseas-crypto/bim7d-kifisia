@@ -551,3 +551,12 @@ def test_demo_surroundings_ramp_planting_cladding_and_colours():
     assert {"ramp", "ramp_walls", "planters", "trees", "hedges", "gate_garage"} <= keys
     els_api = client.get(f"/api/projects/{PID}/elements").json()["elements"]
     assert all(e["color"] for e in els_api)
+
+
+def test_no_visual_gaps():
+    """Facade QA (tools/check_gaps.py): nothing floating, no open slab edge, no glass stopping short, no wall short of its slab."""
+    import importlib.util, pathlib
+    spec = importlib.util.spec_from_file_location("check_gaps", pathlib.Path(__file__).resolve().parents[1] / "tools" / "check_gaps.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.run(verbose=False) == []
