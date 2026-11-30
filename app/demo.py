@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 58
+DEMO_REV = 61
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -383,7 +383,12 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                     if CORE_ATTIC[0] - 0.3 <= cx <= CORE_ATTIC[2] + 0.3 and not inside:
                         z_top = L["attic"] + CORE_ROOF_DZ                   # walls of the stairwell / lift: up to the stairwell roof
                         h_c = z_top - SLAB_T - z_floor
-                add(f"Column {c['id']} {st}", f"column_{st}", _slab_mesh(P, z_bot, z_top), section_area_m2=round(P.area, 4),
+                Pd = P
+                if st_poly.contains(Point(cx, cy)):                              # drawn 1 cm behind the wall face: one plaster surface
+                    q_ = P.intersection(st_poly.buffer(-0.01, join_style=2))
+                    if not q_.is_empty and q_.geom_type == "Polygon" and q_.area > 0.3 * P.area:
+                        Pd = q_
+                add(f"Column {c['id']} {st}", f"column_{st}", _slab_mesh(Pd, z_bot, z_top), section_area_m2=round(P.area, 4),
                     section=c.get("section"), rebar=c.get("long"), stirrups=f"Φ{c.get('stirrup_d')}/{c.get('stirrup_s_cm')}", source=lvl["sheet"],
                     perimeter_m=round(P.length, 3), qty_override={"volume_m3": round(float(qm.volume), 4), "surface_m2": round(float(qm.area), 3), "height_m": round(h_c, 4)})
                 if st == "basement" and not raft.buffer(0.05).contains(Point(cx, cy)):
@@ -415,7 +420,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             add(f"Beam {bm['id']} {st}", f"beam_{st}", _beam_mesh(a, b, z_top, bm["b_cm"] / 100, bm["h_cm"] / 100 - SLAB_T, top=z_top, drop=True))
         # external walls (masonry + 10 cm insulation) or retaining walls in the basement; the openings of the plans are cut into them
         # basement: reinforced-concrete walls (τοιχεία) 25 cm up to the slab; upper floors: brick infill up to the beams
-        wall_h = (KNEE if st == "attic" else (z_next - z_floor - SLAB_T if st == "basement" else z_next - z_floor - SLAB_T - 0.15))
+        wall_h = (KNEE if st == "attic" else (z_next - z_floor - SLAB_T))
         wall_t = 0.25 if st == "basement" else 0.30
         total_len = 0.0
         ext_ops = [o for o in OPENINGS["ext"] if o["storey"] == st]
@@ -486,7 +491,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 ps = dk["posts"]
                 for i, a in enumerate(ps):
                     for b in ps[i + 1:]:
-                        if (abs(a[0] - b[0]) < 0.2 or abs(a[1] - b[1]) < 0.2) and math.dist(a[:2], b[:2]) <= 9.0:
+                        if (abs(a[0] - b[0]) < 0.2 or abs(a[1] - b[1]) < 0.2) and math.dist(a[:2], b[:2]) <= 9.0 and \
+                                ((a[0] + a[2]) / 2 < W / 2) == ((b[0] + b[2]) / 2 < W / 2):
                             bx0, by0, bx1, by1 = min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])
                             add(f"Frame band {st}", f"beam_{st}", _box_mesh(bx0, by0, z_floor - SLAB_T - 0.02, bx1, by1, z_floor + 0.02),
                                 source="DXF κάτοψη", **_frame_finish(bx0, bx1))
@@ -495,7 +501,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                     for i, a in enumerate(ps):
                         for b in ps[i + 1:]:
                             same_x, same_y = abs(a[0] - b[0]) < 0.2, abs(a[1] - b[1]) < 0.2
-                            if not (same_x or same_y) or math.dist(a[:2], b[:2]) > 9.0:
+                            if not (same_x or same_y) or math.dist(a[:2], b[:2]) > 9.0 or ((a[0] + a[2]) / 2 < W / 2) != ((b[0] + b[2]) / 2 < W / 2):
                                 continue
                             x0, y0 = min(a[0], b[0]), min(a[1], b[1])
                             x1, y1 = max(a[2], b[2]), max(a[3], b[3])
@@ -558,7 +564,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     band = sbox(-1.60, band_y[0], 19.80, band_y[1]).difference(unary_union([sbox(xa, 3.66, xb, 4.56) for xa, xb in panels]))
     # canopy (ΣΤΕΓΑΣΤΡΟ, roof plan and front elevation of the permit): 0.40 m thick, on the attic walls, full width -1.6 … 19.8
     add("Eaves band", "slab_attic", _slab_mesh(band, z_e, z_e + 0.40), color="#efebe4")
-    slats = [_box_mesh(xa, ys, z_e + 0.12, xb, ys + 0.10, z_e + 0.30) for xa, xb in panels for ys in (3.66, 3.86, 4.06, 4.26, 4.46)]
+    slats = [_box_mesh(xa, ys, z_e + 0.05, xb, ys + 0.10, z_e + 0.395) for xa, xb in panels for ys in (3.66, 3.86, 4.06, 4.26, 4.46)]
     add("Eaves timber louvres", "pergola", trimesh.util.concatenate(slats), color="#8c6038", tex="wood_planks", tex_m=1.2,
         measure="face", landscape="wood_cladding_m2")
 
@@ -591,7 +597,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             sl = [r for r in lv if canopy.contains(sbox(*r).centroid)]
             if sl:
                 add(f"Canopy louvres attic {'west' if side == 1 else 'east'}", "pergola",
-                    trimesh.util.concatenate([_box_mesh(r[0], r[1], za - SLAB_T + 0.04, r[2], r[3], za - 0.03) for r in sl]),
+                    trimesh.util.concatenate([_box_mesh(r[0], r[1], za - SLAB_T + 0.02, r[2], r[3], za - 0.005) for r in sl]),
                     color="#8c6038", tex="wood_planks", tex_m=1.2, measure="face", landscape="wood_cladding_m2")
 
     # --- front balconies of the attic (renders): the attic floor runs out over the 2nd-floor front cantilevers in front of the
@@ -619,7 +625,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
 
     # --- pergolas on the back roof terraces of the attic (A.05 posts 25x25 at y 15.25, renders): white frame on the two posts and
     # the back wall of the attic, timber slats running front–back
-    zp = za + 2.60
+    zp = za + ROOF_BACK_Z
     for x0p, x1p, nm in ((1.48, 7.27, "west"), (11.03, 16.82, "east")):
         frame = [_box_mesh(x0p, 13.10, za, x0p + 0.25, 15.499, zp), _box_mesh(x1p - 0.25, 13.10, za, x1p, 15.499, zp),   # side walls
                  _box_mesh(x0p, 15.249, zp - 0.25, x1p, 15.499, zp)]                                   # front beam
@@ -985,6 +991,51 @@ def _uvz_box(a, d, n, u0, u1, v0, v1, z0, z1) -> trimesh.Trimesh:
     return _box_mesh(min(xs), min(ys), z0, max(xs), max(ys), z1)
 
 
+def _grid_wall(a, d, n, ln, z0, z1, t, holes) -> trimesh.Trimesh:
+    """Wall elevation (0..ln × z0..z1) minus rectangular holes, as ONE welded mesh through the thickness t: cells of the grid of all
+    hole edges, shared vertices (no T-joints, no coincident faces), so the facade renders as a single surface."""
+    us = sorted({0.0, ln, *[min(max(h[0], 0.0), ln) for h in holes], *[min(max(h[1], 0.0), ln) for h in holes]})
+    zs = sorted({z0, z1, *[min(max(h[2], z0), z1) for h in holes], *[min(max(h[3], z0), z1) for h in holes]})
+    nu, nz = len(us) - 1, len(zs) - 1
+    fill = [[True] * nz for _ in range(nu)]
+    for i in range(nu):
+        uc = (us[i] + us[i + 1]) / 2
+        for j in range(nz):
+            zc = (zs[j] + zs[j + 1]) / 2
+            if us[i + 1] - us[i] < 1e-6 or zs[j + 1] - zs[j] < 1e-6 or any(h[0] < uc < h[1] and h[2] < zc < h[3] for h in holes):
+                fill[i][j] = False
+    vid: dict = {}
+    V: list = []
+    F: list = []
+    def P(i, j, v):
+        k = (i, j, v)
+        if k not in vid:
+            u, z, vv = us[i], zs[j], (0.0, t)[v]
+            vid[k] = len(V)
+            V.append((a[0] + d[0] * u + n[0] * vv, a[1] + d[1] * u + n[1] * vv, z))
+        return vid[k]
+    def quad(p0, p1, p2, p3):
+        F.append((p0, p1, p2)); F.append((p0, p2, p3))
+    on = lambda i, j: 0 <= i < nu and 0 <= j < nz and fill[i][j]
+    for i in range(nu):
+        for j in range(nz):
+            if not fill[i][j]:
+                continue
+            quad(P(i, j, 0), P(i + 1, j, 0), P(i + 1, j + 1, 0), P(i, j + 1, 0))
+            quad(P(i, j, 1), P(i, j + 1, 1), P(i + 1, j + 1, 1), P(i + 1, j, 1))
+            if not on(i - 1, j):
+                quad(P(i, j, 0), P(i, j + 1, 0), P(i, j + 1, 1), P(i, j, 1))
+            if not on(i + 1, j):
+                quad(P(i + 1, j, 0), P(i + 1, j, 1), P(i + 1, j + 1, 1), P(i + 1, j + 1, 0))
+            if not on(i, j - 1):
+                quad(P(i, j, 0), P(i, j, 1), P(i + 1, j, 1), P(i + 1, j, 0))
+            if not on(i, j + 1):
+                quad(P(i, j + 1, 0), P(i + 1, j + 1, 0), P(i + 1, j + 1, 1), P(i, j + 1, 1))
+    m = trimesh.Trimesh(np.array(V), np.array(F), process=False)
+    trimesh.repair.fix_normals(m)
+    return m
+
+
 def _wall_pieces(length, z0, top, holes):
     """Pieces (ua, ub, z_low, top_a, top_b) of a wall elevation after cutting rectangular holes (u0, u1, z_low, z_high)."""
     cuts = sorted({0.0, length, *[min(max(h[0], 0.0), length) for h in holes], *[min(max(h[1], 0.0), length) for h in holes]})
@@ -1067,9 +1118,9 @@ def _wall_assembly(a, b, poly, z0, wall_h, t, ops, placed, top_fn=None) -> dict[
         holes.append((u0, u1, zb, zt))
         if lh > 0:
             ub0, ub1 = max(u0 - LINTEL_BEARING, 0.0), min(u1 + LINTEL_BEARING, ln)
-            holes.append((ub0, ub1, zt, zt + lh))
             L = ub1 - ub0
-            lintels.append((_uvz_box(a, d, n, ub0, ub1, 0.0, t, zt, zt + lh), f"Lintel {o['type']} {len(lintels) + 1}", "lintel_@",
+            # the lintel is cast inside the wall: the wall surface runs over it in one plaster (no seam lines on the facade)
+            lintels.append((_uvz_box(a, d, n, ub0, ub1, 0.03, t - 0.03, zt, zt + lh), f"Lintel {o['type']} {len(lintels) + 1}", "lintel_@",
                             {"lintel": True, "span_m": round(u1 - u0, 3), "opening": o["type"],
                              "qty_override": {"length_m": round(L, 3), "width_m": LINTEL_B, "depth_m": round(lh, 3), "section_m2": round(LINTEL_B * lh, 4),
                                               "volume_m3": round(LINTEL_B * lh * L, 4)}}))
@@ -1112,6 +1163,11 @@ def _wall_assembly(a, b, poly, z0, wall_h, t, ops, placed, top_fn=None) -> dict[
             glazing.append((pane_m, nm_, "window_@", props))
             glazing.append((frame_m, f"{nm_} frame", "furniture_doorframe", {"color": "#1d1f21", "visual": True}))
     meshes = []
+    if top_fn is None:
+        # one solid per wall: the elevation (rectangle minus the openings) extruded through the wall, so the facade is one
+        # continuous surface without joints between pieces
+        meshes.append(_grid_wall(a, d, n, ln, z0, z0 + wall_h, t, holes))
+        return {"wall": trimesh.util.concatenate(meshes), "lintels": lintels, "glazing": glazing}
     for (ua, ub, zl, ta, tb) in _wall_pieces(ln, z0, top, holes):
         if abs(ta - tb) < 1e-6:
             meshes.append(_uvz_box(a, d, n, ua, ub, 0.0, t, zl, ta))
@@ -1223,7 +1279,7 @@ def _glass_gaps(slab, walls, cover, z: float, h: float = 1.05, t: float = 0.03):
     post / planter to wall / post / planter. Returns one mesh or None."""
     from shapely.geometry import LineString
     cov = unary_union([g.buffer(0.01) for g in cover]) if cover else None
-    wb = walls.boundary.buffer(0.10)
+    wb = walls.boundary.buffer(0.012)
     ms = []
     for poly in getattr(slab, "geoms", [slab]):
         c = list(poly.exterior.coords)
@@ -1878,6 +1934,29 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
     else:
         land_q = {}
         parts += land
+    # facade check: frame members (columns, beams) of a storey that stick out of its walls by a few cm are pulled back 1 cm behind the
+    # wall face, so the plaster reads as one surface (no strips / lines of members on the facade)
+    inner_of = {st: _poly(G[st]).buffer(-0.01, join_style=2) for st in STOREY_ORDER}
+    for pt in parts:
+        lay = pt["layer"]
+        st = lay.split("_", 1)[1] if "_" in lay else ""
+        if not (lay.startswith("column_") or lay.startswith("beam_")) or st not in inner_of or pt["name"].startswith(("Post", "Frame")):
+            continue
+        poly, outer = inner_of[st], _poly(G[st])
+        V = np.array(pt["mesh"].vertices)
+        moved = False
+        for k, (x, y, z) in enumerate(V):
+            q = Point(x, y)
+            if poly.contains(q):
+                continue
+            if outer.buffer(0.12).contains(q) and outer.buffer(-0.5).distance(q) < 0.62:
+                from shapely.ops import nearest_points
+                p2 = nearest_points(poly.boundary, q)[0]
+                if abs(p2.x - x) < 0.13 and abs(p2.y - y) < 0.13:
+                    V[k, 0], V[k, 1] = p2.x, p2.y
+                    moved = True
+        if moved:
+            pt["mesh"] = trimesh.Trimesh(V, pt["mesh"].faces, process=False)
     for pt in parts:                                           # door leaves in the veneers of the Rhino model
         if pt["layer"].startswith("door_") and "tex" not in pt["props"]:
             dark = any(k in pt["name"].lower() for k in ("entrance", "garage", "external"))

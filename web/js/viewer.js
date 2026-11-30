@@ -37,7 +37,7 @@ export class Viewer {
     this.meshes = []; this.byId = new Map(); this.elMap = {}; this.storeys = []; this.mode = "type"; this.data = null; this.sel = null;
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a93a0, 0.95));
     const d = new THREE.DirectionalLight(0xffffff, 1.35); d.position.set(60, 90, 40); d.castShadow = true;
-    d.shadow.mapSize.set(2048, 2048); d.shadow.bias = -0.0004; d.shadow.normalBias = 0.03; d.shadow.radius = 3;
+    d.shadow.mapSize.set(2048, 2048); d.shadow.bias = -0.0006; d.shadow.normalBias = 0.05; d.shadow.radius = 3;
     this.sun = d; this.scene.add(d); this.scene.add(d.target);
     const d2 = new THREE.DirectionalLight(0xffffff, 0.3); d2.position.set(-50, 30, -60); this.scene.add(d2);
     // no line grid (a dense grid shimmers when the camera moves): an invisible ground that only receives the shadows
