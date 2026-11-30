@@ -313,46 +313,14 @@
 },
 {
 "storey": "ground",
-"type": "entrance",
-"n": [
-0,
--1
-],
-"line": 6.85,
-"c": 7.8,
-"w": 0.8,
-"h": 2.5,
-"sill": 0.0,
-"sched_id": null,
-"U": null,
-"sched_area": null
-},
-{
-"storey": "ground",
-"type": "entrance",
+"type": "main_door",
 "n": [
 0,
 -1
 ],
 "line": 6.85,
 "c": 9.15,
-"w": 1.2,
-"h": 2.5,
-"sill": 0.0,
-"sched_id": null,
-"U": null,
-"sched_area": null
-},
-{
-"storey": "ground",
-"type": "entrance",
-"n": [
-0,
--1
-],
-"line": 6.85,
-"c": 10.5,
-"w": 0.8,
+"w": 3.6,
 "h": 2.5,
 "sill": 0.0,
 "sched_id": null,

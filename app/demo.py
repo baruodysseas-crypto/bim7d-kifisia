@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 42
+DEMO_REV = 44
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -971,6 +971,18 @@ def _glazing_mesh(a, d, n, u0, u1, zb, zt, typ: str, v_c: float = 0.15) -> trime
     return trimesh.util.concatenate(ms)
 
 
+def _main_door_mesh(a, d, n, u0, u1, zb, zt, v_c: float = 0.15) -> trimesh.Trimesh:
+    """Frame, solid timber leaf and vertical pull handle of the main entrance door."""
+    bar, th = 0.06, 0.08
+    v0, v1 = v_c - th / 2, v_c + th / 2
+    ms = [_uvz_box(a, d, n, u0, u0 + bar, v0, v1, zb, zt), _uvz_box(a, d, n, u1 - bar, u1, v0, v1, zb, zt),
+          _uvz_box(a, d, n, u0 + bar, u1 - bar, v0, v1, zt - bar, zt),
+          _uvz_box(a, d, n, u0 + bar, u1 - bar, v_c - 0.03, v_c + 0.03, zb, zt - bar)]
+    uh = u1 - bar - 0.12
+    ms.append(_uvz_box(a, d, n, uh - 0.02, uh + 0.02, v_c - 0.09, v_c - 0.05, zb + 0.6, zb + 1.8))
+    return trimesh.util.concatenate(ms)
+
+
 def _wall_assembly(a, b, poly, z0, wall_h, t, ops, placed, top_fn=None) -> dict[str, Any]:
     """External wall segment a-b with its openings cut out: wall mesh (net), lintels and glazing elements."""
     ln, d, n = _seg_frame(a, b, poly)
@@ -1005,10 +1017,11 @@ def _wall_assembly(a, b, poly, z0, wall_h, t, ops, placed, top_fn=None) -> dict[
                              "qty_override": {"length_m": round(L, 3), "width_m": LINTEL_B, "depth_m": round(lh, 3), "section_m2": round(LINTEL_B * lh, 4),
                                               "volume_m3": round(LINTEL_B * lh * L, 4)}}))
         typ = o["type"]
-        mesh = _glazing_mesh(a, d, n, u0, u1, zb, zt, typ)
+        mesh = _glazing_mesh(a, d, n, u0, u1, zb, zt, typ) if typ != "main_door" else None
         hh = zt - zb
         area = round((u1 - u0) * hh, 3)
-        label = {"window": "Window", "balcony_door": "Balcony door", "entrance": "Entrance door / glazing", "garage_door": "Garage door (roller shutter)"}[typ]
+        label = {"window": "Window", "balcony_door": "Balcony door", "entrance": "Entrance door / glazing", "garage_door": "Garage door (roller shutter)",
+                 "main_door": "Main entrance door (timber)"}[typ]
         props = {"opening": typ, "w_m": round(u1 - u0, 3), "h_m": round(hh, 3), "sill_m": round(o["sill"], 3), "orientation": [int(onx), int(ony)],
                  "heated": o.get("sched_id") is not None, "qty_override": {"area_m2": area}}
         if o.get("sched_id"):
@@ -1016,6 +1029,26 @@ def _wall_assembly(a, b, poly, z0, wall_h, t, ops, placed, top_fn=None) -> dict[
         nm_ = f"{label} W{o['sched_id']}" if o.get("sched_id") else label
         if typ == "garage_door":
             glazing.append((mesh, nm_, "door_@", props))
+        elif typ == "main_door":
+            # entrance assembly as in the renders: one thin black frame over the whole opening, glass side lights left and right,
+            # timber door in the middle with wide timber jambs and a long black pull handle
+            uc, wd = (u0 + u1) / 2, 0.75
+            fb = 0.05
+            frame = [_uvz_box(a, d, n, u0, u0 + fb, 0.10, 0.20, zb, zt), _uvz_box(a, d, n, u1 - fb, u1, 0.10, 0.20, zb, zt),
+                     _uvz_box(a, d, n, u0, u1, 0.10, 0.20, zt - fb, zt),
+                     _uvz_box(a, d, n, uc - wd - fb, uc - wd, 0.10, 0.20, zb, zt), _uvz_box(a, d, n, uc + wd, uc + wd + fb, 0.10, 0.20, zb, zt),
+                     _uvz_box(a, d, n, u0 + fb, uc - wd - fb, 0.10, 0.20, zb, zb + 0.03), _uvz_box(a, d, n, uc + wd + fb, u1 - fb, 0.10, 0.20, zb, zb + 0.03)]
+            glazing.append((trimesh.util.concatenate(frame), "Main entrance frame", "furniture_doorframe", {"color": "#1d1f21", "visual": True}))
+            for k, (ga, gb) in enumerate(((u0 + fb, uc - wd - fb), (uc + wd + fb, u1 - fb))):
+                gp = dict(props, opening="entrance", w_m=round(gb - ga, 3), qty_override={"area_m2": round((gb - ga) * hh, 3)})
+                glazing.append((_uvz_box(a, d, n, ga, gb, 0.14, 0.16, zb + 0.03, zt - fb), f"Entrance side light {k + 1}", "window_@", gp))
+            wood = [_uvz_box(a, d, n, uc - wd, uc - wd + 0.20, 0.08, 0.22, zb, zt - fb), _uvz_box(a, d, n, uc + wd - 0.20, uc + wd, 0.08, 0.22, zb, zt - fb),
+                    _uvz_box(a, d, n, uc - wd + 0.20, uc + wd - 0.20, 0.12, 0.18, zb, zt - fb)]
+            uh = uc + wd - 0.38
+            handle = _uvz_box(a, d, n, uh - 0.02, uh + 0.02, 0.04, 0.08, zb + 0.55, zb + 1.95)
+            dp = dict(props, tex="veneer_warm", tex_m=1.2, color="#7a5034", w_m=round(2 * wd, 3), qty_override={"area_m2": round(2 * wd * hh, 3)})
+            glazing.append((trimesh.util.concatenate(wood), nm_, "door_@", dp))
+            glazing.append((handle, "Main entrance handle", "furniture_doorframe", {"color": "#1d1f21", "visual": True}))
         else:
             glazing.append((mesh, nm_, "window_@", props))
     meshes = []

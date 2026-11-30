@@ -133,6 +133,9 @@ def compute(project: dict[str, Any], assumptions: dict[str, float] | None = None
                 ext_open_area += q.get("area_m2", 0.0)
             elif typ == "apartment_entrance":
                 n_apt_doors += 1
+            elif typ == "main_door":                        # timber door of the building entrance: with the entrance glazing
+                n_entrance += 1
+                ext_open_area += q.get("area_m2", 0.0)
             else:
                 n_int_doors += 1
         if k == "railing":
