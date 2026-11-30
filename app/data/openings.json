@@ -169,7 +169,7 @@
 },
 {
 "storey": "ground",
-"type": "window",
+"type": "balcony_door",
 "n": [
 -1,
 0
@@ -177,8 +177,8 @@
 "line": 1.5,
 "c": 18.55,
 "w": 1.6,
-"h": 1.5,
-"sill": 1.0,
+"h": 2.5,
+"sill": 0.0,
 "sched_id": 19,
 "U": 1.705,
 "sched_area": 2.4
@@ -201,7 +201,7 @@
 },
 {
 "storey": "ground",
-"type": "window",
+"type": "balcony_door",
 "n": [
 1,
 0
@@ -209,8 +209,8 @@
 "line": 16.8,
 "c": 18.55,
 "w": 1.6,
-"h": 1.5,
-"sill": 1.0,
+"h": 2.5,
+"sill": 0.0,
 "sched_id": 33,
 "U": 1.705,
 "sched_area": 2.4
