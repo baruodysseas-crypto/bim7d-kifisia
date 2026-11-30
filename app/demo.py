@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 49
+DEMO_REV = 50
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -443,6 +443,14 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 # glass balustrades where the plan draws them (layer GYALI), 1.05 m high
                 for i, g in enumerate(dk["glass"]):
                     add(f"Glass balustrade {st}", f"railing_{st}", _slab_mesh(g, z_floor, z_floor + 1.05))
+                # every free edge of the cantilevers gets a glass balustrade: where the plan leaves a gap (no glass, planter, post or
+                # wall), it is closed with glass as in the renders
+                cover = dk["glass"] + dk["planters"] + [sbox(*r) for r in dk["posts"]]
+                if st == "second":
+                    cover.append(sbox(9.05, 13.10, 9.25, 14.45))         # wall between the loggias
+                gm = _glass_gaps(slab, st_poly, cover, z_floor)
+                if gm is not None:
+                    add(f"Glass balustrade {st} (gaps)", f"railing_{st}", gm)
             elif st not in ("ground", "attic") and terrace.area > 0.5:      # attic: only the glass drawn on A.05
                 edge = terrace.boundary.intersection(slab.boundary)
                 lines = [edge] if edge.geom_type == "LineString" else list(getattr(edge, "geoms", []))
@@ -586,20 +594,19 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     d2 = _deck("second")
     if d2:
         front = unary_union(d2["deck"] + d2["planters"] + [sbox(*r) for r in d2["posts"]]).buffer(0.06, join_style=2).buffer(-0.06, join_style=2)
+        boxes = unary_union([sbox(*r) for r in G["attic"]])
         for xa, xb, nm in ((-2.0, 7.25, "west"), (11.05, 21.0, "east")):
-            b = front.intersection(sbox(xa, 0.0, xb, 5.25))
+            b = front.intersection(sbox(xa, 0.0, xb, 9.50)).difference(boxes)
+            b = b.buffer(0.03, join_style=2).buffer(-0.03, join_style=2)
             if b.area < 1.0:
                 continue
             b = max(getattr(b, "geoms", [b]), key=lambda g: g.area)
-            x0, y0, x1, y1 = b.bounds
-            add(f"Balcony slab attic {nm}", "slab_attic", _box_mesh(x0, y0, za - SLAB_T, x1, 5.25, za))
-            add(f"Floor finish balcony attic {nm}", "furniture_finish", _box_mesh(x0 + 0.02, y0 + 0.02, za, x1 - 0.02, 5.25, za + 0.015),
+            add(f"Balcony slab attic {nm}", "slab_attic", _slab_mesh(b, za - SLAB_T, za))
+            add(f"Floor finish balcony attic {nm}", "furniture_finish", _slab_mesh(b.buffer(-0.02, join_style=2), za, za + 0.015),
                 tex="tile_dark", tex_m=0.6, visual=True)
-            g = [_box_mesh(x0, y0, za, x1, y0 + 0.04, za + 1.05)]
-            for xe in (x0, x1 - 0.04):
-                if (nm == "west" and xe == x0) or (nm == "east" and xe != x0):
-                    g.append(_box_mesh(xe, y0, za, xe + 0.04, 5.25, za + 1.05))
-            add(f"Glass balustrade attic {nm}", "railing_attic", trimesh.util.concatenate(g))
+            gm = _glass_gaps(b, boxes, [], za)
+            if gm is not None:
+                add(f"Glass balustrade attic {nm}", "railing_attic", gm)
 
     # --- loggias of Δ4/Δ5 behind the core on the 2nd floor (Rhino): split by a wall in the middle, a beam across the open side,
     # open to the sky above
@@ -1165,6 +1172,32 @@ def _joined_partitions(st: str, rects: list, reach: float = 0.35) -> list[tuple[
             if (r[2] - r[0]) > 0.005 and (r[3] - r[1]) > 0.005:
                 out.append(tuple(round(v, 4) for v in r))
     return out
+
+
+def _glass_gaps(slab, walls, cover, z: float, h: float = 1.05, t: float = 0.04):
+    """Glass balustrade along the free edges of a slab: edges not on the walls of the storey and not already covered by glass,
+    planters, posts or walls (within 12 cm). Returns one mesh or None."""
+    from shapely.geometry import LineString
+    cov = unary_union([g.buffer(0.12) for g in cover]) if cover else None
+    wb = walls.boundary.buffer(0.08)
+    ms = []
+    for poly in getattr(slab, "geoms", [slab]):
+        c = list(poly.exterior.coords)
+        for a, b in zip(c[:-1], c[1:]):
+            seg = LineString([a, b])
+            if seg.length < 0.3:
+                continue
+            free = seg.difference(wb)
+            if cov is not None:
+                free = free.difference(cov)
+            for piece in getattr(free, "geoms", [free]):
+                if piece.is_empty or piece.length < 0.3 or piece.geom_type != "LineString":
+                    continue
+                (x0, y0), (x1, y1) = piece.coords[0], piece.coords[-1]
+                inner = poly.buffer(-t, join_style=2)
+                ms.append(_slab_mesh(piece.buffer(t / 2, cap_style=2).intersection(poly.buffer(0.001)).difference(inner)
+                                     if not inner.is_empty else piece.buffer(t / 2, cap_style=2), z, z + h))
+    return trimesh.util.concatenate(ms) if ms else None
 
 
 def _frame_finish(x0: float, x1: float) -> dict:
