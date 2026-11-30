@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 55
+DEMO_REV = 58
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -340,6 +340,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 slab = slab.buffer(0.06, join_style=2).buffer(-0.06, join_style=2)
                 if slab.geom_type == "MultiPolygon":
                     slab = max(slab.geoms, key=lambda g: g.area)
+                slab = _straighten(slab)                               # one straight edge per side: no 5 cm jogs of the hatch
             holes = [sbox(*r) for r in STAIR_HOLE + [LIFT_SHAFT]] + ([sbox(*r) for r in _private_stair_holes()] if st == "ground" else []) + ([sbox(*r) for r in _attic_stair_holes()] if st == "attic" else [])
             if st == "attic":                                          # no attic floor over the stairwell: it rises to its own roof
                 holes.append(sbox(*CORE_ATTIC))
@@ -439,18 +440,15 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         if prev is not None:
             terrace = slab.difference(st_poly)
             meta["terraces"][st] = round(terrace.area, 2)
-            if dk and dk["glass"]:
-                # glass balustrades where the plan draws them (layer GYALI), 1.05 m high
-                for i, g in enumerate(dk["glass"]):
-                    add(f"Glass balustrade {st}", f"railing_{st}", _slab_mesh(g, z_floor, z_floor + 1.05))
-                # every free edge of the cantilevers gets a glass balustrade: where the plan leaves a gap (no glass, planter, post or
-                # wall), it is closed with glass as in the renders
-                cover = dk["glass"] + dk["planters"] + [sbox(*r) for r in dk["posts"]]
+            if dk:
+                # glass balustrade along every free edge of the cantilevers, one straight pane from post to post / wall to wall
+                # (renders); it stops only at planters, posts and walls
+                solids = dk["planters"] + [sbox(*r) for r in dk["posts"]]
                 if st == "second":
-                    cover.append(sbox(9.05, 13.10, 9.25, 14.45))         # wall between the loggias
-                gm = _glass_gaps(slab, st_poly, cover, z_floor)
+                    solids.append(sbox(9.05, 13.10, 9.25, 14.45))        # wall between the loggias
+                gm = _glass_gaps(slab, st_poly, solids, z_floor)
                 if gm is not None:
-                    add(f"Glass balustrade {st} (gaps)", f"railing_{st}", gm)
+                    add(f"Glass balustrade {st}", f"railing_{st}", gm)
             elif st not in ("ground", "attic") and terrace.area > 0.5:      # attic: only the glass drawn on A.05
                 edge = terrace.boundary.intersection(slab.boundary)
                 lines = [edge] if edge.geom_type == "LineString" else list(getattr(edge, "geoms", []))
@@ -481,8 +479,17 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                     top = z_next - SLAB_T if (above or st != "second") else z_next
                     if st == "second":
                         top = z_next - 0.10
-                    add(f"Post P{i + 1} {st}", f"column_{st}", _box_mesh(x0, y0, z_floor, x1, y1, top), section_area_m2=round((x1 - x0) * (y1 - y0), 4), source="DXF κάτοψη",
+                    add(f"Post P{i + 1} {st}", f"column_{st}", _box_mesh(x0, y0, z_floor - SLAB_T, x1, y1, top), section_area_m2=round((x1 - x0) * (y1 - y0), 4), source="DXF κάτοψη",
                         **_frame_finish(x0, x1))
+                # the frame is closed: between two posts on one line the slab edge is wrapped in the same finish as the posts,
+                # so post – slab – post reads as one frame (renders), at the floor of this storey
+                ps = dk["posts"]
+                for i, a in enumerate(ps):
+                    for b in ps[i + 1:]:
+                        if (abs(a[0] - b[0]) < 0.2 or abs(a[1] - b[1]) < 0.2) and math.dist(a[:2], b[:2]) <= 9.0:
+                            bx0, by0, bx1, by1 = min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])
+                            add(f"Frame band {st}", f"beam_{st}", _box_mesh(bx0, by0, z_floor - SLAB_T - 0.02, bx1, by1, z_floor + 0.02),
+                                source="DXF κάτοψη", **_frame_finish(bx0, bx1))
                 if st == "second" and dk["posts"]:
                     ps = dk["posts"]
                     for i, a in enumerate(ps):
@@ -508,7 +515,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         half = xm - xi0
         ze = zp - 0.10
         slope = math.hypot(half, z_r - ze)
-        add("Roof flat slab attic", "slab_attic", _box_mesh(xi0, y0 + 0.30, zp - 0.35, xi1, y1 - 0.30, zp - 0.15), color="#f3f3f1")
+        add("Roof flat slab attic", "slab_attic", _box_mesh(xi0, y0 + 0.30, zp - 0.35, xi1, y1 - 0.30, zp - 0.15), color="#efebe4")
         roof = _prism([(xi0, ze), (xi1, ze), (xm, z_r)], y0 + 1.20, y1)
         vol = float(_prism([(xi0, ze), (xi1, ze), (xm, z_r), (xm, z_r - T_ROOF), (xi0, ze - T_ROOF)], y0 + 1.20, y1).volume) if False else 2 * T_ROOF * slope * (y1 - y0 - 1.20)
         add("Roof slab pitched", "roof", roof, color="#7c7f83", tex="shingles", tex_m=1.0,
@@ -550,7 +557,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     band_y = (3.50, 5.25)
     band = sbox(-1.60, band_y[0], 19.80, band_y[1]).difference(unary_union([sbox(xa, 3.66, xb, 4.56) for xa, xb in panels]))
     # canopy (ΣΤΕΓΑΣΤΡΟ, roof plan and front elevation of the permit): 0.40 m thick, on the attic walls, full width -1.6 … 19.8
-    add("Eaves band", "slab_attic", _slab_mesh(band, z_e, z_e + 0.40), color="#f3f3f1")
+    add("Eaves band", "slab_attic", _slab_mesh(band, z_e, z_e + 0.40), color="#efebe4")
     slats = [_box_mesh(xa, ys, z_e + 0.12, xb, ys + 0.10, z_e + 0.30) for xa, xb in panels for ys in (3.66, 3.86, 4.06, 4.26, 4.46)]
     add("Eaves timber louvres", "pergola", trimesh.util.concatenate(slats), color="#8c6038", tex="wood_planks", tex_m=1.2,
         measure="face", landscape="wood_cladding_m2")
@@ -562,7 +569,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         _box_mesh(10.05, 8.00, za - SLAB_T, 11.05, 8.20, zr - SLAB_T), _box_mesh(8.25, 8.00, za - SLAB_T, 10.05, 8.20, za + 0.10)]))
     add("Window stairwell attic", "window_attic", _box_mesh(8.25, 8.07, za + 0.10, 10.05, 8.13, zr - SLAB_T - 0.10), color="#9fc3d6")
     add("Stairwell wall back attic", "wall_attic", _box_mesh(7.25, 12.85, za - SLAB_T, 11.05, 13.10, zr - SLAB_T))
-    add("Roof slab stairwell", "slab_attic", _box_mesh(7.00, 8.00, zr - SLAB_T, 11.30, 13.10, zr), color="#f3f3f1")
+    add("Roof slab stairwell", "slab_attic", _box_mesh(7.00, 8.00, zr - SLAB_T, 11.30, 13.10, zr), color="#efebe4")
     # the Π of the lift (K15) is closed on the stair side up to the roof as on A.05 (the attic formwork sheet shows its Γ only)
     add("RC wall lift shaft attic", "wall_attic", _box_mesh(9.405, 11.142, za - SLAB_T, 9.654, 12.841, zr - SLAB_T), source="Α.05")
 
@@ -580,7 +587,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             xc, xd = mx(0.0, 7.25)
             canopy = unary_union([sbox(xa, 13.10, xb, 19.30), sbox(xc, 17.72, xd, 19.30)])
             holes_c = canopy.intersection(panels)
-            add(f"Canopy attic {'west' if side == 1 else 'east'}", "slab_attic", _slab_mesh(canopy.difference(holes_c), za - SLAB_T, za), color="#f3f3f1")
+            add(f"Canopy attic {'west' if side == 1 else 'east'}", "slab_attic", _slab_mesh(canopy.difference(holes_c), za - SLAB_T, za), color="#efebe4")
             sl = [r for r in lv if canopy.contains(sbox(*r).centroid)]
             if sl:
                 add(f"Canopy louvres attic {'west' if side == 1 else 'east'}", "pergola",
@@ -598,7 +605,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             b = b.buffer(0.03, join_style=2).buffer(-0.03, join_style=2)
             if b.area < 1.0:
                 continue
-            b = max(getattr(b, "geoms", [b]), key=lambda g: g.area)
+            b = _straighten(max(getattr(b, "geoms", [b]), key=lambda g: g.area))
             add(f"Balcony slab attic {nm}", "slab_attic", _slab_mesh(b, za - SLAB_T, za))
             add(f"Floor finish balcony attic {nm}", "furniture_finish", _slab_mesh(b.buffer(-0.02, join_style=2), za, za + 0.015),
                 tex="tile_dark", tex_m=0.6, visual=True)
@@ -608,7 +615,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
 
     # --- the eaves canopy turns down both sides in a Γ (renders): plain concrete, no louvres, over the side balconies of the attic
     for xa, xb in ((-1.60, 0.0), (18.30, 19.80)):
-        add("Eaves band side", "slab_attic", _box_mesh(xa, 5.25, z_e, xb, 13.10, z_e + 0.40), color="#f3f3f1")
+        add("Eaves band side", "slab_attic", _box_mesh(xa, 5.25, z_e, xb, 13.10, z_e + 0.40), color="#efebe4")
 
     # --- pergolas on the back roof terraces of the attic (A.05 posts 25x25 at y 15.25, renders): white frame on the two posts and
     # the back wall of the attic, timber slats running front–back
@@ -616,7 +623,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     for x0p, x1p, nm in ((1.48, 7.27, "west"), (11.03, 16.82, "east")):
         frame = [_box_mesh(x0p, 13.10, za, x0p + 0.25, 15.499, zp), _box_mesh(x1p - 0.25, 13.10, za, x1p, 15.499, zp),   # side walls
                  _box_mesh(x0p, 15.249, zp - 0.25, x1p, 15.499, zp)]                                   # front beam
-        add(f"Pergola frame attic {nm}", "pergola", trimesh.util.concatenate(frame), color="#f3f3f1", landscape="visual", measure="count")
+        add(f"Pergola frame attic {nm}", "pergola", trimesh.util.concatenate(frame), color="#efebe4", landscape="visual", measure="count")
         slats = [_box_mesh(x, 13.10, zp - 0.17, x + 0.06, 15.249, zp - 0.02) for x in np.arange(x0p + 0.35, x1p - 0.30, 0.16)]
         add(f"Pergola slats attic {nm}", "pergola", trimesh.util.concatenate(slats), color="#8c6038", tex="wood_planks", tex_m=1.2,
             measure="face", landscape="wood_cladding_m2")
@@ -1187,12 +1194,36 @@ def _joined_partitions(st: str, rects: list, reach: float = 0.35) -> list[tuple[
     return out
 
 
-def _glass_gaps(slab, walls, cover, z: float, h: float = 1.05, t: float = 0.04):
-    """Glass balustrade along the free edges of a slab: edges not on the walls of the storey and not already covered by glass,
-    planters, posts or walls (within 12 cm). Returns one mesh or None."""
+def _straighten(poly, tol: float = 0.09):
+    """Rectilinear outline with straight sides: edges along the same side that differ by a few cm (jogs of the drawn hatch)
+    are pushed out to the outermost one."""
     from shapely.geometry import LineString
-    cov = unary_union([g.buffer(0.12) for g in cover]) if cover else None
-    wb = walls.boundary.buffer(0.08)
+    add_ = []
+    c = list(poly.exterior.coords)
+    segs = [(a, b) for a, b in zip(c[:-1], c[1:]) if math.dist(a, b) > 1e-6]
+    for horiz in (True, False):
+        runs = [((a[1] if horiz else a[0]), min(a[0], b[0]) if horiz else min(a[1], b[1]), max(a[0], b[0]) if horiz else max(a[1], b[1]))
+                for a, b in segs if (abs(a[1] - b[1]) < 1e-6 if horiz else abs(a[0] - b[0]) < 1e-6)]
+        for i, (k1, s1, e1) in enumerate(runs):
+            for k2, s2, e2 in runs[i + 1:]:
+                if 1e-6 < abs(k1 - k2) <= tol and (abs(e1 - s2) < 0.02 or abs(e2 - s1) < 0.02):
+                    lo, hi = min(k1, k2), max(k1, k2)
+                    # the short notch between the two runs is filled (outwards)
+                    j0, j1 = (e1, s2) if abs(e1 - s2) < 0.02 else (e2, s1)
+                    span = (min(s1, s2), max(e1, e2))
+                    piece = sbox(span[0], lo, span[1], hi) if horiz else sbox(lo, span[0], hi, span[1])
+                    if piece.difference(poly).area < 0.6 * piece.area:     # only fill notches, never add a whole new strip
+                        add_.append(piece)
+    out = unary_union([poly] + add_) if add_ else poly
+    return max(getattr(out, "geoms", [out]), key=lambda g: g.area)
+
+
+def _glass_gaps(slab, walls, cover, z: float, h: float = 1.05, t: float = 0.03):
+    """Frameless glass balustrade along the free edges of a slab: straight panes set 3 cm in from the edge, running from wall /
+    post / planter to wall / post / planter. Returns one mesh or None."""
+    from shapely.geometry import LineString
+    cov = unary_union([g.buffer(0.01) for g in cover]) if cover else None
+    wb = walls.boundary.buffer(0.10)
     ms = []
     for poly in getattr(slab, "geoms", [slab]):
         c = list(poly.exterior.coords)
@@ -1204,20 +1235,63 @@ def _glass_gaps(slab, walls, cover, z: float, h: float = 1.05, t: float = 0.04):
             if cov is not None:
                 free = free.difference(cov)
             for piece in getattr(free, "geoms", [free]):
-                if piece.is_empty or piece.length < 0.3 or piece.geom_type != "LineString":
+                if piece.is_empty or piece.length < 0.25 or piece.geom_type != "LineString":
                     continue
                 (x0, y0), (x1, y1) = piece.coords[0], piece.coords[-1]
-                inner = poly.buffer(-t, join_style=2)
-                ms.append(_slab_mesh(piece.buffer(t / 2, cap_style=2).intersection(poly.buffer(0.001)).difference(inner)
-                                     if not inner.is_empty else piece.buffer(t / 2, cap_style=2), z, z + h))
+                ln = math.dist((x0, y0), (x1, y1))
+                ux, uy = (x1 - x0) / ln, (y1 - y0) / ln
+                nx, ny = -uy, ux                                     # inward normal (exterior ring is counter-clockwise)
+                if not poly.contains(Point((x0 + x1) / 2 + nx * 0.05, (y0 + y1) / 2 + ny * 0.05)):
+                    nx, ny = -nx, -ny
+                q = [(x0 + nx * 0.02, y0 + ny * 0.02), (x1 + nx * 0.02, y1 + ny * 0.02),
+                     (x1 + nx * (0.02 + t), y1 + ny * (0.02 + t)), (x0 + nx * (0.02 + t), y0 + ny * (0.02 + t))]
+                ms.append(_slab_mesh(Polygon(q), z, z + h))
     return trimesh.util.concatenate(ms) if ms else None
 
 
 def _frame_finish(x0: float, x1: float) -> dict:
     """Colour of the balcony frames as in the renders: white frame on the west wing, grey plaster frame on the east wing."""
     if (x0 + x1) / 2 < W / 2:
-        return {"color": "#f3f3f1"}
+        return {"color": "#efebe4"}
     return {"color": "#a4a8ab", "tex": "stucco", "tex_m": 1.5, "tint": "#ffffff"}
+
+
+def _box_arms(g, c: float = 0.05):
+    """Clean rectilinear form of a strip-like shape (planter drawn with plant symbols): the rows / columns of a 5 cm grid that the
+    shape fills over more than 1 m make straight arms (each one rectangle); an L becomes two rectangles, a strip one."""
+    import shapely
+    x0, y0, x1, y1 = g.bounds
+    xs, ys = np.arange(x0 + c / 2, x1, c), np.arange(y0 + c / 2, y1, c)
+    X, Y = np.meshgrid(xs, ys)
+    M = shapely.contains_xy(g.buffer(0.06), X, Y)          # rows = y, cols = x
+    rects = []
+    rows = np.where(M.sum(1) * c > 1.0)[0]
+    cols = np.where(M.sum(0) * c > 1.0)[0]
+    for idx, horiz in ((rows, True), (cols, False)):
+        if len(idx) == 0:
+            continue
+        groups = np.split(idx, np.where(np.diff(idx) > 2)[0] + 1)
+        for gr in groups:
+            if len(gr) * c < 0.2:
+                continue
+            band = M[gr, :] if horiz else M[:, gr]
+            occ = np.where(band.any(0 if horiz else 1))[0]
+            if horiz:
+                rects.append((xs[occ.min()] - c / 2, ys[gr.min()] - c / 2, xs[occ.max()] + c / 2, ys[gr.max()] + c / 2))
+            else:
+                rects.append((xs[gr.min()] - c / 2, ys[occ.min()] - c / 2, xs[gr.max()] + c / 2, ys[occ.max()] + c / 2))
+    if not rects:
+        return g
+    # arm thickness: the narrow dimension of each arm, rounded to 5 cm, at least 0.35 m (box wall + soil)
+    out = []
+    for (a, b, cc, d) in rects:
+        w, h = cc - a, d - b
+        if w < h:
+            out.append(sbox(a, b, a + max(0.35, round(w / c) * c), d) if True else None)
+        else:
+            out.append(sbox(a, b, cc, b + max(0.35, round(h / c) * c)))
+    u = unary_union(out)
+    return max(getattr(u, "geoms", [u]), key=lambda q: q.area)
 
 
 def _deck(st: str) -> dict | None:
@@ -1229,7 +1303,9 @@ def _deck(st: str) -> dict | None:
     s = json.loads(path.read_text(encoding="utf-8"))["storeys"].get(st)
     if not s or "deck" not in s:
         return None
-    return {"deck": [Polygon(q).buffer(0) for q in s["deck"]], "planters": [Polygon(q).buffer(0) for q in s["planters"]],
+    # planters: the outline of the drawn plants is wavy; the box is its rectilinear hull (notches up to 0.6 m closed, sides straight)
+    pl = [_box_arms(Polygon(q).buffer(0)) for q in s["planters"]]
+    return {"deck": [Polygon(q).buffer(0) for q in s["deck"]], "planters": pl,
             "posts": [tuple(r) for r in s["posts"]], "glass": [Polygon(q).buffer(0) for q in s.get("glass", [])]}
 
 
@@ -1377,7 +1453,7 @@ def storeys_def() -> list[dict]:
 # ---------------------------------------------------------------- surroundings, ramp, planting, wood cladding (from the renders / elevations)
 # Colours of the render materials (3d.mtl and the photo-realistic renders): white stucco, warm-grey balcony frames, wood (planters,
 # louvres, gates), anthracite slat fences, grey concrete boundary walls, lawn, light-grey paving, dark-green pines.
-REAL = {"wall": "#efebe4", "column": "#efebe4", "beam": "#efebe4", "slab": "#e3dfd8", "roof": "#6f6a65", "window": "#4d5f6c", "door": "#7a5a3e",
+REAL = {"wall": "#efebe4", "column": "#efebe4", "beam": "#efebe4", "slab": "#efebe4", "roof": "#6f6a65", "window": "#4d5f6c", "door": "#7a5a3e",
         "railing": "#cfe2ea", "stair": "#d8d3ca", "footing": "#9a9a96", "fence": "#3a3d40", "site": "#86a364", "pergola": "#8a6242", "vegetation": "#4f7a34"}
 C = {"wood": "#8a6242", "wood_dark": "#6e4b30", "frame": "#8f8378", "white": "#f3f1ec", "anthracite": "#33373b", "concrete": "#8e8c87",
      "paving": "#c9c7c1", "ramp": "#5d5f61", "lawn": "#86a364", "hedge": "#3f6b2c", "plants": "#5c8f3a", "pine": "#355a2a", "trunk": "#5a4433", "marble": "#202224"}
