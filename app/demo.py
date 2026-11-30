@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 47
+DEMO_REV = 48
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -963,7 +963,7 @@ def _wall_pieces(length, z0, top, holes):
     return out
 
 
-def _glazing_mesh(a, d, n, u0, u1, zb, zt, typ: str, v_c: float = 0.15) -> trimesh.Trimesh:
+def _glazing_mesh(a, d, n, u0, u1, zb, zt, typ: str, v_c: float = 0.15, frame_only: bool = False):
     """Frame (4 bars + mullions) and glass pane of a window / balcony door / entrance, in the outer part of the wall."""
     bar, th = 0.06, 0.08
     v0, v1 = v_c - th / 2, v_c + th / 2
@@ -974,7 +974,10 @@ def _glazing_mesh(a, d, n, u0, u1, zb, zt, typ: str, v_c: float = 0.15) -> trime
     for k in range(1, nm + 1):
         uc = u0 + w * k / (nm + 1)
         ms.append(_uvz_box(a, d, n, uc - bar / 2, uc + bar / 2, v0, v1, zb + bar, zt - bar))
-    ms.append(_uvz_box(a, d, n, u0 + bar, u1 - bar, v_c - 0.01, v_c + 0.01, zb + bar, zt - bar))
+    pane = _uvz_box(a, d, n, u0 + bar, u1 - bar, v_c - 0.01, v_c + 0.01, zb + bar, zt - bar)
+    if frame_only:
+        return trimesh.util.concatenate(ms), pane
+    ms.append(pane)
     return trimesh.util.concatenate(ms)
 
 
@@ -1057,7 +1060,10 @@ def _wall_assembly(a, b, poly, z0, wall_h, t, ops, placed, top_fn=None) -> dict[
             glazing.append((trimesh.util.concatenate(wood), nm_, "door_@", dp))
             glazing.append((handle, "Main entrance handle", "furniture_doorframe", {"color": "#1d1f21", "visual": True}))
         else:
-            glazing.append((mesh, nm_, "window_@", props))
+            # black aluminium frame as its own element (it reads clearly against the white walls, as in the renders), glass pane
+            frame_m, pane_m = _glazing_mesh(a, d, n, u0, u1, zb, zt, typ, frame_only=True)
+            glazing.append((pane_m, nm_, "window_@", props))
+            glazing.append((frame_m, f"{nm_} frame", "furniture_doorframe", {"color": "#1d1f21", "visual": True}))
     meshes = []
     for (ua, ub, zl, ta, tb) in _wall_pieces(ln, z0, top, holes):
         if abs(ta - tb) < 1e-6:
