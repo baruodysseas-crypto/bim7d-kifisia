@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 79
+DEMO_REV = 80
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2225,8 +2225,8 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     for yy in (-4.78, -3.20):                                # both sides of the 1.20 m path in front of the pool (user)
         for xx in np.arange(-1.45, 7.0, 0.40):
             b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
-            rr = rng_b.uniform(0.17, 0.21)
-            b.apply_scale((rr, rr, rr * 1.3)); b.apply_translation((xx + rng_b.uniform(-0.04, 0.04), yy, rr * 1.2))
+            rr = rng_b.uniform(0.22, 0.27)
+            b.apply_scale((rr, rr, rr * 1.4)); b.apply_translation((xx + rng_b.uniform(-0.04, 0.04), yy, -0.56 + rr * 1.3))
             rows.append(b)
     for xx in np.arange(11.6, 17.4, 0.45):                   # ΑΧ6: a row along the street fence, inside the yard (user)
         b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
@@ -2240,7 +2240,7 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     add("Planting rows (bushes)", "vegetation", trimesh.util.concatenate(rows), color="#4f7a34", tex="foliage", tex_m=0.9, landscape="visual", measure="count")
     # planting bed in front of the pool where the path turned right (user): up to the rim, so the pool wall does not show
     # path in front of the pool (user): 1.20 m wide, at the level of the entrance path and joined to it, planting beds on both sides
-    add("Planting bed in front of the pool", "site", _poly_plate(unary_union([sbox(-1.76, -4.65, 7.20, -4.35), sbox(-1.76, -3.15, 7.20, -3.02)]), -0.85, 0.0),
+    add("Planting bed in front of the pool", "site", _poly_plate(unary_union([sbox(-1.76, -4.65, 7.20, -4.35), sbox(-1.76, -3.15, 7.20, -3.02)]), -0.85, -0.56),
         color="#6f8f4a", tex="grass", tex_m=1.5)
     add("Path in front of the pool", "site", _poly_plate(sbox(-1.76, -4.35, 7.40, -3.15), -0.85, -0.58), color="#c9c7c1", tex="tile_light", tex_m=1.2,
         area_m2=round(9.16 * 1.20, 2))
