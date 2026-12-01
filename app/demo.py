@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 85
+DEMO_REV = 86
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1756,6 +1756,8 @@ def real_parts() -> list[dict]:
             f = f[~inside]
         c = Vi[f].mean(axis=1)
         drop = np.zeros(len(f), bool)
+        if "Iron_Blurry" in it["material"]:                       # railing inside the cour anglaise of ΑΧ1 (user: removed)
+            drop |= (c[:, 0] > -1.5) & (c[:, 0] < 0.3) & (c[:, 1] > 5.9) & (c[:, 1] < 9.2)
         if "Iron_Blurry" in it["material"]:                       # railing across the end of the old ramp landing (now garden ΑΧ4/ΑΧ5)
             drop |= (c[:, 0] > 18.4) & (c[:, 1] > 15.3) & (c[:, 1] < 15.5)
         if "granite" in it["material"]:                           # slab at the west end of the fountain: rebuilt below without the part over the water
@@ -2297,10 +2299,9 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
                 for sg in getattr(seg, "geoms", [seg]):
                     if sg.length >= 0.5:
                         fence(sg.coords[0], sg.coords[-1], f"{ka}|{kb}")
-    # ΑΧ1: from the front corner of the building, along the line of its west wall, down to the planting (user)
-    add("Slat fence ΑΧ1", "fence", _slat_fence((-0.03, 5.24), (-0.03, 2.95), 0.0), color="#2f3336", landscape="fence_m",
-        measure="length", exclusive_use="ΑΧ1")
-    fence_len += 2.29
+    # cour anglaise of ΑΧ1: one uniform stone coping round its three open sides (user), no railings
+    cop = sbox(-1.45, 5.98, -0.005, 9.11).difference(sbox(-1.14, 6.29, 0.0, 8.79))
+    add("Cour anglaise coping", "site", _poly_plate(cop, 0.10, 0.16), color="#d8d4cc", tex="tile_light", tex_m=1.2)
     # decorative fountain (not a pool, user): the stone slab at its west end stops at the water, and the black frame of the
     # fountain closes round that end as well
     add("Stone slab at the fountain", "site", _box_mesh(-3.06, -2.29, -0.20, -1.75, -1.54, 0.12), color="#b8b6b0", tex="tile_light", tex_m=1.2)
