@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 83
+DEMO_REV = 85
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1764,6 +1764,10 @@ def real_parts() -> list[dict]:
             drop |= (c[:, 0] > -1.72) & (c[:, 1] > -4.05) & (c[:, 1] < -2.85) & (c[:, 2] < -0.3)
         if "Grass_A" in it["material"]:                           # the Rhino grass behind the front yards: replaced by the lawns of the DXF
             drop |= (c[:, 1] > -0.1) & (c[:, 0] > -3.2) & (c[:, 0] < 23.3)
+        if "Waves" in it["material"]:                             # the basin water of the export (pieces at two shades): one water surface below
+            drop |= c[:, 2] < 0.2
+        if "Grass_A" in it["material"]:                           # grass patches left under the old slab, inside the fountain basin
+            drop |= (c[:, 0] > -1.70) & (c[:, 0] < 0.0) & (c[:, 1] > -3.10) & (c[:, 1] < -1.50)
         if "SKU0039" in it["material"]:                           # black end wall of the pool beside the west path (user)
             drop |= (c[:, 0] < -1.6) & (c[:, 1] > -3.15) & (c[:, 1] < -1.5)
         f = f[~drop]
@@ -2300,7 +2304,9 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     # decorative fountain (not a pool, user): the stone slab at its west end stops at the water, and the black frame of the
     # fountain closes round that end as well
     add("Stone slab at the fountain", "site", _box_mesh(-3.06, -2.29, -0.20, -1.75, -1.54, 0.12), color="#b8b6b0", tex="tile_light", tex_m=1.2)
-    add("Fountain frame west end", "wall", _box_mesh(-1.75, -3.12, -0.60, -1.65, -1.56, 0.14), color="#2b2d30")
+    add("Fountain frame west end", "wall", _box_mesh(-1.75, -3.12, -0.60, -1.65, -1.52, 0.14), color="#2b2d30")
+    add("Fountain frame north, west part", "wall", _box_mesh(-1.75, -1.62, -0.30, -0.06, -1.52, 0.14), color="#2b2d30")
+    add("Fountain water", "site", _box_mesh(-1.65, -3.00, -0.25, 7.10, -1.62, 0.09), color="#7fb3e0")
     fence((18.20, 0.0), (18.20, 5.25), "ΑΧ6")                # ΑΧ6 along the ramp, from the planting to the house (user)
     return out, round(fence_len, 2)
 
