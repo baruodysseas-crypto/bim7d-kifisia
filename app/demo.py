@@ -19,13 +19,13 @@ from typing import Any
 
 import numpy as np
 import trimesh
-from shapely.geometry import MultiPolygon, Point, Polygon, box as sbox
-from shapely.ops import unary_union
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box as sbox
+from shapely.ops import linemerge, unary_union
 
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 67
+DEMO_REV = 68
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -566,13 +566,13 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     add("Timber cladding core front first-attic", "pergola", _box_mesh(8.25, 7.96, L["first"] - SLAB_T, 10.05, 8.00, zt + CORE_ROOF_DZ), color="#8c6038",
         tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
     # dark slat fence between the entrance path and the east yard (renders): 40x40 slats every 10 cm, 1.60 m high
-    slats_f = [_box_mesh(11.03, y, L["ground"], 11.07, y + 0.04, L["ground"] + 1.60) for y in np.arange(1.30, 5.20, 0.10)]
-    slats_f.append(_box_mesh(11.02, 1.28, L["ground"] + 1.56, 11.08, 5.25, L["ground"] + 1.60))
+    slats_f = [_box_mesh(11.03, y, L["ground"], 11.07, y + 0.04, L["ground"] + 1.60) for y in np.arange(0.02, 5.20, 0.10)]
+    slats_f.append(_box_mesh(11.02, 0.0, L["ground"] + 1.56, 11.08, 5.25, L["ground"] + 1.60))
     add("Slat fence entrance path", "fence", trimesh.util.concatenate(slats_f), color="#2f3336", landscape="fence_m", measure="length")
     # the same fence on the west side of the entrance path, between the path and the west yard (Rhino)
     xf0, xf1 = YARD_W_FENCE
-    slats_w = [_box_mesh(xf0, y, L["ground"], xf1, y + 0.04, L["ground"] + 1.60) for y in np.arange(1.30, 5.20, 0.10)]
-    slats_w.append(_box_mesh(xf0 - 0.01, 1.28, L["ground"] + 1.56, xf1 + 0.01, 5.25, L["ground"] + 1.60))
+    slats_w = [_box_mesh(xf0, y, L["ground"], xf1, y + 0.04, L["ground"] + 1.60) for y in np.arange(0.02, 5.20, 0.10)]
+    slats_w.append(_box_mesh(xf0 - 0.01, 0.0, L["ground"] + 1.56, xf1 + 0.01, 5.25, L["ground"] + 1.60))
     add("Slat fence entrance path west", "fence", trimesh.util.concatenate(slats_w), color="#2f3336", landscape="fence_m", measure="length")
     panels = [(-1.20, 2.70), (3.07, 6.97), (7.35, 11.25), (11.35, 15.25), (15.62, 19.52)]   # timber louvre panels (Rhino layer doma)
     band_y = (3.50, 5.25)
@@ -677,23 +677,63 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 if region.contains(Point(xx, yy)) and all(np.hypot(xx - a, yy - b) >= step for a, b in pts):
                     pts.append((round(float(xx), 2), round(float(yy), 2)))
         return pts
-    downs = []
+    def _lines(g):
+        if g.is_empty:
+            return []
+        if g.geom_type == "LineString":
+            return [g]
+        out = [x for x in getattr(g, "geoms", []) if x.geom_type in ("LineString", "MultiLineString")]
+        m = linemerge(unary_union(out)) if out else None
+        return [] if m is None or m.is_empty else ([m] if m.geom_type == "LineString" else list(m.geoms))
+
+    strips, downs = [], []
+
+    def soffit(slab_above, st, z, wall_row=True):
+        reg = slab_above.difference(foot[st].buffer(0.25, join_style=2))
+        if reg.is_empty or reg.area < 0.5:
+            return
+        # linear LED strip 15 cm inside the free edge of the cantilever, continuous round its corners (as in the night renders)
+        ring = slab_above.buffer(-0.15, join_style=2).boundary.intersection(reg.buffer(-0.05, join_style=2))
+        for ln in _lines(ring):
+            cs = list(ln.coords)
+            for p0, p1 in zip(cs[:-1], cs[1:]):
+                if np.hypot(p1[0] - p0[0], p1[1] - p0[1]) >= 0.5:
+                    strips.append((p0, p1, z, st))
+        # one row of recessed spots 40 cm off the facade, evenly spaced, washing the wall
+        if wall_row:
+            for ln in _lines(foot[st].buffer(0.40, join_style=2).boundary.intersection(reg.buffer(-0.10, join_style=2))):
+                n = int(ln.length // 2.4)
+                for i_ in range(n):
+                    p = ln.interpolate((i_ + 0.5) / n, normalized=True)
+                    downs.append((round(p.x, 2), round(p.y, 2), z, st))
+
     for i, st in enumerate(STOREY_ORDER[1:-1], start=1):
         above = STOREY_ORDER[i + 1]
-        if above not in slabs:
-            continue
-        reg = slabs[above].difference(foot[st].buffer(0.3, join_style=2)).buffer(-0.30, join_style=2)
-        downs += [(x, y, L[above] - SLAB_T, st) for x, y in spread(reg)]
+        if above in slabs:
+            soffit(slabs[above], st, L[above] - SLAB_T)
     for b in slabs.get("attic_balc", []):
-        downs += [(x, y, L["attic"] - SLAB_T, "second") for x, y in spread(b.difference(foot["second"].buffer(0.3, join_style=2)).buffer(-0.30, join_style=2))]
-    canopy = band.union(unary_union([sbox(-1.60, 5.25, 0.0, 13.10), sbox(18.30, 5.25, 19.80, 13.10)])).buffer(-0.12, join_style=2)
-    downs += [(x, y, z_e, "attic") for x, y in spread(canopy.difference(sbox(-2, 3.0, 22, 4.70)))]
+        soffit(b, "second", L["attic"] - SLAB_T)
+    canopy = band.union(unary_union([sbox(-1.60, 5.25, 0.0, 13.10), sbox(18.30, 5.25, 19.80, 13.10)]))
+    soffit(canopy.difference(sbox(-2, 3.0, 22, 4.70)), "attic", z_e, wall_row=False)
+    # the attic strip stops at the two wings; the recessed stairwell between them has its own strip
+    cut = []
+    for (p0, p1, z, st) in strips:
+        if st == "attic" and abs(p0[1] - p1[1]) < 0.01 and p0[1] < 5.0 and min(p0[0], p1[0]) < 7.25 and max(p0[0], p1[0]) > 11.05:
+            xa, xb = sorted((p0[0], p1[0]))
+            cut += [((xa, p0[1]), (7.15, p0[1]), z, st), ((11.15, p0[1]), (xb, p0[1]), z, st)]
+        else:
+            cut.append((p0, p1, z, st))
+    strips[:] = cut
+    for k, ((x0_, y0_), (x1_, y1_), z, st) in enumerate(strips):
+        poly = LineString([(x0_, y0_), (x1_, y1_)]).buffer(0.02, cap_style=2, join_style=2)
+        add(f"LED strip {st} {k + 1}", f"furniture_light_{st}", _slab_mesh(poly, z - 0.012, z - 0.002),
+            color="#f6f2ea", light="strip", visual=True, source="φωτισμός όψεων (νυχτερινή άποψη)")
     for k, (x, y, z, st) in enumerate(downs):
-        add(f"Downlight {st} {k + 1}", f"furniture_light_{st}", _box_mesh(x - 0.07, y - 0.07, z - 0.012, x + 0.07, y + 0.07, z - 0.002),
+        add(f"Downlight {st} {k + 1}", f"furniture_light_{st}", _box_mesh(x - 0.06, y - 0.06, z - 0.012, x + 0.06, y + 0.06, z - 0.002),
             color="#f6f2ea", light="down", visual=True, source="φωτισμός όψεων (νυχτερινή άποψη)")
-    bollards = [(7.50, y) for y in (-5.6, -3.4, -1.2, 1.4, 3.8)] + [(10.80, y) for y in (-4.5, -2.3, 0.2, 2.6)] + [(0.5, 1.0), (6.7, 1.0), (11.6, 1.0), (17.8, 1.0)]
-    for k, (x, y) in enumerate(bollards):
-        z0 = 0.0 if y >= 0 else -0.10
+    # garden bollards: two straight, symmetric rows along the entrance path, every 2.0 m, 30 cm off the fences
+    for k, (x, y) in enumerate([(x, y) for y in (-2.2, -0.2, 1.8, 3.8) for x in (YARD_W_FENCE[1] + 0.30, 11.03 - 0.30)]):
+        z0 = 0.0 if y >= 0 else (0.08 if y >= -0.5 else -0.08)
         body = trimesh.creation.cylinder(radius=0.07, height=0.47, sections=16); body.apply_translation((x, y, z0 + 0.235))
         cap = trimesh.creation.cylinder(radius=0.075, height=0.04, sections=16); cap.apply_translation((x, y, z0 + 0.56))
         add(f"Garden bollard {k + 1}", "furniture_bollard", trimesh.util.concatenate([body, cap]), color="#2b2d30", visual=True)

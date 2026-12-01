@@ -7,6 +7,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { RectAreaLightUniformsLib } from "three/addons/lights/RectAreaLightUniformsLib.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 export const KIND_COLORS = { footing: "#8d8d8d", slab: "#b9b9b9", column: "#9a9a9a", beam: "#a8a8a8", wall: "#e6dccb", window: "#7fb5d6", door: "#8a5a3c", roof: "#c8c0b4", stair: "#d4a24c",
@@ -262,22 +263,31 @@ export class Viewer {
   _buildNightLights() {
     const g = new THREE.Group(), warm = 0xffd29a, box = new THREE.Box3(), c = new THREE.Vector3();
     const center = (ms) => { box.makeEmpty(); ms.forEach((m) => box.expandByObject(m)); return box.getCenter(new THREE.Vector3()); };
-    const groups = { down: [], bollard: [] }, trunks = [], floors = [];
+    RectAreaLightUniformsLib.init();
+    const groups = { down: [], bollard: [], strip: [] }, trunks = [], floors = [];
     for (const [id, ms] of this.byId) {
       const e = this.elMap[id] || {};
-      if (e.light && groups[e.light]) groups[e.light].push(center(ms));
+      if (e.light === "strip") { box.makeEmpty(); ms.forEach((m) => box.expandByObject(m)); groups.strip.push(box.clone()); }
+      else if (e.light && groups[e.light]) groups[e.light].push(center(ms));
       else if (/^Tree trunk/.test(e.name || "")) { box.makeEmpty(); ms.forEach((m) => box.expandByObject(m)); trunks.push(new THREE.Vector3(box.getCenter(c).x, box.min.y, c.z)); }
       else if (/^Floor finish interior/.test(e.name || "") && e.storey !== "basement") { box.makeEmpty(); ms.forEach((m) => box.expandByObject(m)); floors.push(box.clone()); }
     }
     const pick = (a, n) => a.length <= n ? a : a.filter((_, i) => i % Math.ceil(a.length / n) === 0);
-    for (const p of pick(groups.down, 18)) {
-      const l = new THREE.SpotLight(warm, 9, 7, 1.05, 0.85, 2); l.position.copy(p).add(new THREE.Vector3(0, -0.06, 0));
+    // LED strips: one rectangular area light per straight run, facing down (the longest runs, for the frame rate)
+    groups.strip.sort((a, b) => b.getSize(c).length() - a.getSize(c).length());
+    for (const b of groups.strip.slice(0, 18)) {
+      const s = b.getSize(new THREE.Vector3()), p = b.getCenter(new THREE.Vector3());
+      const l = new THREE.RectAreaLight(0xffe2b8, 14, Math.max(s.x, 0.12), Math.max(s.z, 0.12));
+      l.position.set(p.x, b.min.y - 0.01, p.z); l.lookAt(p.x, b.min.y - 1, p.z); g.add(l);
+    }
+    for (const p of pick(groups.down, 26)) {
+      const l = new THREE.SpotLight(warm, 7, 6, 0.75, 0.7, 2); l.position.copy(p).add(new THREE.Vector3(0, -0.06, 0));
       l.target.position.copy(p).add(new THREE.Vector3(0, -3, 0)); g.add(l, l.target);
     }
-    for (const p of pick(groups.bollard, 8)) { const l = new THREE.PointLight(warm, 1.6, 4, 2); l.position.copy(p).add(new THREE.Vector3(0, 0.05, 0)); g.add(l); }
+    for (const p of pick(groups.bollard, 10)) { const l = new THREE.PointLight(warm, 1.6, 4, 2); l.position.copy(p).add(new THREE.Vector3(0, 0.05, 0)); g.add(l); }
     const bc = (this.buildingBox || this.bounds).getCenter(new THREE.Vector3());
     trunks.sort((a, b) => a.distanceTo(bc) - b.distanceTo(bc));
-    for (const p of trunks.slice(0, 6)) {
+    for (const p of trunks.slice(0, 4)) {
       const l = new THREE.SpotLight(0xfff0d0, 30, 14, 0.55, 0.6, 2); l.position.copy(p).add(new THREE.Vector3(0, 0.25, 0));
       l.target.position.copy(p).add(new THREE.Vector3(0, 8, 0)); g.add(l, l.target);
     }
