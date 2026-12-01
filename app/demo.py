@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 76
+DEMO_REV = 77
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2216,12 +2216,23 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     rng_b = np.random.default_rng(5)
     rows = []
     for yy in (-1.30, -0.30):
-        for xx in np.arange(-1.0, 7.0, 0.45):
+        for xx in np.arange(-1.0, 7.25, 0.45):
             b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
             rr = rng_b.uniform(0.24, 0.30)
             b.apply_scale((rr, rr, rr * 1.25))
             b.apply_translation((xx + rng_b.uniform(-0.05, 0.05), yy, rr * 1.1))
             rows.append(b)
+    for yy in (-3.90, -3.20):                                # both sides of the path in front of the pool (user)
+        for xx in np.arange(-1.45, 7.0, 0.40):
+            b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+            rr = rng_b.uniform(0.17, 0.21)
+            b.apply_scale((rr, rr, rr * 1.3)); b.apply_translation((xx + rng_b.uniform(-0.04, 0.04), yy, rr * 1.2))
+            rows.append(b)
+    for xx in np.arange(11.6, 17.4, 0.45):                   # ΑΧ6: a row along the street fence, inside the yard (user)
+        b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+        rr = rng_b.uniform(0.26, 0.32)
+        b.apply_scale((rr, rr, rr * 1.25)); b.apply_translation((xx + rng_b.uniform(-0.05, 0.05), -4.95, 0.08 + rr * 1.15))
+        rows.append(b)
     for yy in np.arange(-1.0, 0.1, 0.45):                    # ΑΧ6: the planting along the ramp runs on to the fence
         b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
         b.apply_scale((0.32, 0.32, 0.42)); b.apply_translation((17.85, yy, 0.40))
@@ -2230,6 +2241,7 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     # planting bed in front of the pool where the path turned right (user): up to the rim, so the pool wall does not show
     add("Planting bed in front of the pool", "site", _poly_plate(sbox(-1.76, -4.05, 7.20, -3.05), -0.85, 0.0), color="#6f8f4a",
         tex="grass", tex_m=1.5)
+    add("Path in front of the pool", "site", _poly_plate(sbox(-1.76, -3.75, 7.20, -3.35), -0.85, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2)
     # the tree the boundary path curves round (DXF), crown kept off the cantilevers of the house
     for t in d.get("trees", []):
         if t["x"] < -1.9 and 0 < t["y"] < 6:
