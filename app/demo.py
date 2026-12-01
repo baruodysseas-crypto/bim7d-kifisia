@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 80
+DEMO_REV = 81
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2170,7 +2170,7 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     sx0, sy0, sx1, _ = strips.bounds
     zb = LEVELS["basement"]
     add("Garden fill ΑΧ4–ΑΧ5", "wall", _box_mesh(18.30, sy0 + 0.25, zb - 0.30, sx1 - 0.02, 15.70, -0.06), color="#a3a19c")
-    add("Retaining wall ΑΧ4–ΑΧ5 (ramp landing)", "wall", _box_mesh(18.30, sy0, zb - 0.30, sx1 - 0.02, sy0 + 0.25, 0.90), color="#a3a19c",
+    add("Retaining wall ΑΧ4–ΑΧ5 (ramp landing)", "wall", _box_mesh(18.30, sy0, zb - 0.30, sx1 - 0.02, sy0 + 0.25, 1.00), color="#a3a19c",
         landscape="ramp_wall_m2", measure="face_x")
     lawn = grass.intersection(site_in).difference(foot).difference(pits)
     filled = []
