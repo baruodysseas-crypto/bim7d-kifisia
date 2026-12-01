@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 75
+DEMO_REV = 76
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1884,6 +1884,8 @@ def _vegetation(d, V, ground_meshes=()) -> list[dict]:
             px, py = x0 + (i + 0.5) * c, y0 + (j + 0.5) * c
             if 0.0 < px < YARD_W_FENCE[0] and 0.7 < py < 5.3:
                 continue                                       # west yard: open lawn and tiles, the hedge stays along the street
+            if -1.3 < px < 7.2 and -1.7 < py < 0.2:
+                continue                                       # strip between the pool and the west yard: paved path with planting rows (user)
             zb, zt = Zb[i, j], Zt[i, j]
             h = max(0.5, zt - zb)
             b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
@@ -2171,6 +2173,13 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     add("Retaining wall ΑΧ4–ΑΧ5 (ramp landing)", "wall", _box_mesh(18.30, sy0, zb - 0.30, sx1 - 0.02, sy0 + 0.25, 0.90), color="#a3a19c",
         landscape="ramp_wall_m2", measure="face_x")
     lawn = grass.intersection(site_in).difference(foot).difference(pits)
+    filled = []
+    for k in ("ΑΧ2", "ΑΧ3"):                                 # slivers between the hatches of the DXF become lawn too (no lines in the grass)
+        free = areas[k].intersection(site_in).difference(foot).difference(pits).difference(grass)
+        small = [q for q in getattr(free, "geoms", [free]) if q.area < 2.0]
+        filled += small
+    lawn = unary_union([lawn] + filled).buffer(0.02, join_style=2).buffer(-0.02, join_style=2).intersection(site_in).difference(foot).difference(pits)
+    grass = unary_union([grass] + filled)
     for k, g in areas.items():                               # lawn of each exclusive use, named after it (7D: who looks after it)
         pc = lawn.intersection(g)
         if pc.area > 0.5:
@@ -2200,7 +2209,24 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
         area_m2=round(paving.area, 2))
     add("Paving along the boundary, front", "site", _poly_plate(sbox(-3.00, -5.80, -1.76, -0.05), -0.85, 0.02), color="#c9c7c1",
         tex="tile_light", tex_m=1.2, area_m2=round(1.24 * 5.75, 2))
-    add("Paving strip by the entrance path", "site", _box_mesh(7.0, -0.05, 7.40, 5.25, -0.05, 0.03), color="#c9c7c1", tex="tile_light", tex_m=1.2)
+    # strip between the pool and the west yard (user): paved path between two planting rows
+    add("Paving between pool and yard", "site", _poly_plate(sbox(-1.30, -1.05, 7.20, -0.55), -0.30, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2)
+    add("Planting between pool and yard", "site", _poly_plate(unary_union([sbox(-1.30, -1.55, 7.20, -1.05), sbox(-1.30, -0.55, 7.20, -0.05)]), -0.30, 0.0),
+        color="#6f8f4a", tex="grass", tex_m=1.5)
+    rng_b = np.random.default_rng(5)
+    rows = []
+    for yy in (-1.30, -0.30):
+        for xx in np.arange(-1.0, 7.0, 0.45):
+            b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+            rr = rng_b.uniform(0.24, 0.30)
+            b.apply_scale((rr, rr, rr * 1.25))
+            b.apply_translation((xx + rng_b.uniform(-0.05, 0.05), yy, rr * 1.1))
+            rows.append(b)
+    for yy in np.arange(-1.0, 0.1, 0.45):                    # ΑΧ6: the planting along the ramp runs on to the fence
+        b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+        b.apply_scale((0.32, 0.32, 0.42)); b.apply_translation((17.85, yy, 0.40))
+        rows.append(b)
+    add("Planting rows (bushes)", "vegetation", trimesh.util.concatenate(rows), color="#4f7a34", tex="foliage", tex_m=0.9, landscape="visual", measure="count")
     # planting bed in front of the pool where the path turned right (user): up to the rim, so the pool wall does not show
     add("Planting bed in front of the pool", "site", _poly_plate(sbox(-1.76, -4.05, 7.20, -3.05), -0.85, 0.0), color="#6f8f4a",
         tex="grass", tex_m=1.5)
@@ -2208,7 +2234,7 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     for t in d.get("trees", []):
         if t["x"] < -1.9 and 0 < t["y"] < 6:
             rng = np.random.default_rng(7)
-            cx, cy, g, top, r = t["x"] - 0.85, t["y"], 0.02, 8.6, 1.0
+            cx, cy, g, top, r = t["x"] - 0.55, t["y"], 0.02, 8.6, 1.0
             trunk = trimesh.creation.cylinder(radius=0.15, segment=[(t["x"], t["y"], g), (cx, cy, top - 1.2)], sections=10)
             add("Tree trunk (DXF)", "vegetation", trunk, color="#5a4330", landscape="visual", measure="count")
             cl = ([], [])
@@ -2236,28 +2262,23 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
         a_, b_ = sg.coords[0], sg.coords[-1]
         add(f"Slat fence {label}", "fence", _slat_fence(a_, b_, 0.0), color="#2f3336", landscape="fence_m", measure="length", exclusive_use=label)
         fence_len += math.dist(a_, b_)
-    ks = sorted(areas)
-    for i, ka in enumerate(ks):
-        for kb in ks[i + 1:]:
-            common = areas[ka].boundary.intersection(areas[kb].buffer(0.05))
-            for ln in getattr(common, "geoms", [common]):
-                if ln.geom_type != "LineString" or ln.length < 0.8:
+    # borders between exclusive uses at the back: only between the two strips ΑΧ4|ΑΧ5 and across their ends (user: none in the middle
+    # of the back garden, none between ΑΧ3 and ΑΧ4 along the wall)
+    for ka, kb in (("ΑΧ4", "ΑΧ5"), ("ΑΧ3", "ΑΧ4"), ("ΑΧ3", "ΑΧ5")):
+        common = areas[ka].boundary.intersection(areas[kb].buffer(0.05))
+        for ln in getattr(common, "geoms", [common]):
+            if ln.geom_type != "LineString" or ln.length < 0.8:
+                continue
+            cs = list(ln.coords)
+            for p0, p1 in zip(cs[:-1], cs[1:]):
+                if {ka, kb} == {"ΑΧ3", "ΑΧ4"} and abs(p0[0] - p1[0]) < 0.3:
                     continue
-                cs = list(ln.coords)
-                for p0, p1 in zip(cs[:-1], cs[1:]):
-                    if {ka, kb} == {"ΑΧ3", "ΑΧ4"} and abs(p0[0] - p1[0]) < 0.3:
-                        continue
-                    seg = LineString([p0, p1]).difference(foot.buffer(0.02))
-                    for sg in getattr(seg, "geoms", [seg]):
-                        if sg.length >= 0.5:
-                            fence(sg.coords[0], sg.coords[-1], f"{ka}|{kb}")
-    ax1 = list(areas["ΑΧ1"].exterior.coords)
-    for p0, p1 in zip(ax1[:-1], ax1[1:]):                    # west side of ΑΧ1, from the planting bed in front to ΑΧ2
-        if max(p0[0], p1[0]) < -1.0:
-            seg = LineString([p0, p1]).intersection(sbox(-10, -4.05, 10, 9.04))
-            if seg.length > 0.5:
-                fence(seg.coords[0], seg.coords[-1], "ΑΧ1")
-    fence((18.20, -5.30), (18.20, 5.25), "ΑΧ6")              # ΑΧ6 along the ramp
+                seg = LineString([p0, p1]).difference(foot.buffer(0.02))
+                for sg in getattr(seg, "geoms", [seg]):
+                    if sg.length >= 0.5:
+                        fence(sg.coords[0], sg.coords[-1], f"{ka}|{kb}")
+    fence((-1.76, 3.0), (-1.76, 6.0), "ΑΧ1")                # west of ΑΧ1: from the planting to the cour anglaise (user)
+    fence((18.20, 0.0), (18.20, 5.25), "ΑΧ6")                # ΑΧ6 along the ramp, from the planting to the house (user)
     return out, round(fence_len, 2)
 
 
