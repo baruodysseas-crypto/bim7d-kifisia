@@ -164,12 +164,17 @@ export class Viewer {
       const pri = (DEPTH_PRI[kind] ?? 2) + ((n0++ % 4) * 0.15);
       const glass = isGlass(id ? elMap[id] : null);
       o.material = new THREE.MeshStandardMaterial({ color: KIND_COLORS[kind] || "#c0c0c0", roughness: glass ? 0.04 : (kind === "fence" || kind === "door" ? 0.55 : 0.85), metalness: glass ? 0.0 : (kind === "fence" ? 0.35 : 0.02),
-        envMapIntensity: glass ? 1.6 : 1.0, flatShading: kind !== "vegetation", side: THREE.DoubleSide, clippingPlanes: [this.clip],
+        envMapIntensity: glass ? 1.6 : 1.0, flatShading: kind !== "vegetation" && kind !== "site", side: THREE.DoubleSide, clippingPlanes: [this.clip],
         transparent: glass, opacity: glass ? GLASS_OPACITY : 1, depthWrite: !glass, polygonOffset: true, polygonOffsetFactor: pri, polygonOffsetUnits: pri * 2 });
       o.renderOrder = glass ? 2 : 0;
       o.castShadow = !glass && kind !== "site"; o.receiveShadow = true;
       this._shakeable(o.material, kind);
       if (id && elMap[id].tex) this._texture(o, elMap[id]);
+      if (kind === "site") {                                      // ground plates: exact face normals (no screen-space flat shading, whose
+        let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;   // derivatives break on long thin triangles and draw lines)
+        if (g.attributes.normal) g.deleteAttribute("normal");
+        g.computeVertexNormals(); o.geometry = g;
+      }
       if (kind === "vegetation") {                                // rounded crowns and bushes: smooth normals
         let g = o.geometry; if (g.attributes.normal) g.deleteAttribute("normal");
         g = mergeVertices(g, 1e-4); g.computeVertexNormals(); o.geometry = g;

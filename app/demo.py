@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 72
+DEMO_REV = 75
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -257,7 +257,6 @@ def _oriented_box(p, q, z0, h, t) -> trimesh.Trimesh:
 
 T_ROOF = 0.20
 YARD_W_FENCE = (7.23, 7.27)        # slat fence between the entrance path and the west yard (x)
-YARD_W_TILES = 2.60                # west yard: lawn up to this y, stone tiles from here to the house (Rhino)
 ROOF_BACK_Z = 2.35                # back eaves of the hipped attic roofs above the attic floor (doors 2.05 to the roof terraces)
 EAVES, VERGE = 0.40, 0.20          # roof overhangs drawn in the 3D model (eaves / verge)
 
@@ -359,10 +358,6 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 outside = outside.difference(unary_union(dk["planters"] + [sbox(*r) for r in dk["posts"]]))
             out_tex = ("tile_light", 1.2) if st == "ground" else ("tile_dark", 0.6)      # light stone on the yards, dark grey tiles on the balconies (renders)
             finishes = [("Floor finish interior", inside, "tile_light", 1.2), ("Floor finish balcony", outside, *out_tex)]
-            if st == "ground":                     # west yard (Rhino): a strip of stone tiles along the house, lawn in front of it
-                lawn = outside.intersection(sbox(-1.0, -1.0, YARD_W_FENCE[0], YARD_W_TILES))
-                finishes[1] = ("Floor finish balcony", outside.difference(lawn), *out_tex)
-                finishes.append(("Lawn yard west", lawn, "grass", 1.5))
             for nm_f, gpoly, tex, tm in finishes:
                 gpoly = gpoly.buffer(-0.01, join_style=2)
                 if gpoly.is_empty or gpoly.area < 0.3:
@@ -1630,7 +1625,7 @@ def _real_site_plate() -> trimesh.Trimesh:
     """Base plate under the real (Rhino) surroundings, open over the basement ramp (street level → garage door) and over the
     cours anglaises, so that both are visible instead of being covered. Built from convex pieces (no triangulation engine)."""
     x0, x1, y1 = REAL_RAMP
-    holes = [(x0, -1e3, x1, y1)] + [(a, b, c, d) for (a, b, c, d) in CA_PITS]
+    holes = [(x0, -1e3, x1, y1), (0.0, 0.0, 18.30, 20.35)] + [(a, b, c, d) for (a, b, c, d) in CA_PITS]
     xs = sorted({PLOT_X[0], PLOT_X[1], *[h[0] for h in holes], *[h[2] for h in holes]})
     pieces = []
     for xa, xb in zip(xs[:-1], xs[1:]):
@@ -1759,6 +1754,17 @@ def real_parts() -> list[dict]:
             for (x0, y0, x1, y1) in CA_PITS:
                 inside |= (c[:, 0] > x0) & (c[:, 0] < x1) & (c[:, 1] > y0) & (c[:, 1] < y1) & (c[:, 2] > LEVELS["basement"] + 0.5)
             f = f[~inside]
+        c = Vi[f].mean(axis=1)
+        drop = np.zeros(len(f), bool)
+        if "Iron_Blurry" in it["material"]:                       # railing across the end of the old ramp landing (now garden ΑΧ4/ΑΧ5)
+            drop |= (c[:, 0] > 18.4) & (c[:, 1] > 15.3) & (c[:, 1] < 15.5)
+        if "granite" in it["material"]:                           # the path that turned right in front of the pool (user): planting instead
+            drop |= (c[:, 0] > -1.72) & (c[:, 1] > -4.05) & (c[:, 1] < -2.85) & (c[:, 2] < -0.3)
+        if "Grass_A" in it["material"]:                           # the Rhino grass behind the front yards: replaced by the lawns of the DXF
+            drop |= (c[:, 1] > -0.1) & (c[:, 0] > -3.2) & (c[:, 0] < 23.3)
+        if "SKU0039" in it["material"]:                           # black end wall of the pool beside the west path (user)
+            drop |= (c[:, 0] < -1.6) & (c[:, 1] > -3.15) & (c[:, 1] < -1.5)
+        f = f[~drop]
         m = trimesh.Trimesh(Vi, f, process=False)
         if "Soil" in it["material"]:                               # the soil beds of the export are lawns in the renders
             it = dict(it, color="#6f8f4a")
@@ -2062,36 +2068,63 @@ def _ear_clip(pts: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
 
 
 def _poly_plate(poly, z0: float, z1: float, cell: float = 2.0) -> trimesh.Trimesh | None:
-    """Thin plate of any polygon (concave, skewed edges, holes): cut by a grid into simple pieces, each triangulated by ear
-    clipping (no triangulation engine needed)."""
+    """Thin plate of any polygon (concave, skewed edges, holes) as one welded surface: constrained Delaunay triangles of the whole
+    polygon (shapely ≥ 2.1), so a lawn or a paving reads as one piece without seams; older shapely: grid pieces by ear clipping."""
     from shapely.geometry import box as _b
     from shapely.geometry.polygon import orient
-    if poly.is_empty:
+    if poly is None or poly.is_empty:
         return None
-    x0, y0, x1, y1 = poly.bounds
     meshes = []
-    for gx in np.arange(x0, x1, cell):
-        for gy in np.arange(y0, y1, cell):
-            piece = poly.intersection(_b(gx, gy, gx + cell, gy + cell))
-            for pc in getattr(piece, "geoms", [piece]):
-                if pc.geom_type != "Polygon" or pc.area < 1e-4:
-                    continue
-                if pc.interiors:                                   # a hole inside one cell: split once more
-                    m = _poly_plate(pc, z0, z1, cell / 2)
-                    if m is not None:
-                        meshes.append(m)
-                    continue
-                q = list(orient(pc.simplify(0.002), 1.0).exterior.coords)[:-1]
-                n = len(q)
-                if n < 3:
-                    continue
-                tris = _ear_clip(q)
-                v = [(x, y, z0) for x, y in q] + [(x, y, z1) for x, y in q]
-                f = [(n + a, n + b, n + c) for a, b, c in tris] + [(c, b, a) for a, b, c in tris]
-                for i in range(n):
-                    j = (i + 1) % n
-                    f += [(i, j, n + j), (i, n + j, n + i)]
-                meshes.append(trimesh.Trimesh(np.array(v, float), np.array(f), process=False))
+    for pg in getattr(poly, "geoms", [poly]):
+        if pg.geom_type != "Polygon" or pg.area < 1e-4:
+            continue
+        pg = orient(pg.simplify(0.0), 1.0)
+        tri_fn = getattr(__import__("shapely"), "constrained_delaunay_triangles", None)
+        if tri_fn is None:                                       # fallback: grid pieces
+            x0, y0, x1, y1 = pg.bounds
+            for gx in np.arange(x0, x1, cell):
+                for gy in np.arange(y0, y1, cell):
+                    piece = pg.intersection(_b(gx, gy, gx + cell, gy + cell))
+                    for pc in getattr(piece, "geoms", [piece]):
+                        if pc.geom_type == "Polygon" and pc.area > 1e-4 and not pc.interiors:
+                            q = list(orient(pc.simplify(0.0), 1.0).exterior.coords)[:-1]
+                            n = len(q)
+                            tris = _ear_clip(q)
+                            v = [(x, y, z0) for x, y in q] + [(x, y, z1) for x, y in q]
+                            f = [(n + a, n + b, n + c) for a, b, c in tris] + [(c, b, a) for a, b, c in tris]
+                            meshes.append(trimesh.Trimesh(np.array(v, float), np.array(f), process=False))
+            continue
+        tris = [t for t in tri_fn(pg).geoms if pg.buffer(1e-6).contains(t)]
+        key: dict[tuple[float, float], int] = {}
+        pts: list[tuple[float, float]] = []
+
+        def vid(x, y):
+            k = (round(x, 6), round(y, 6))
+            if k not in key:
+                key[k] = len(pts)
+                pts.append((x, y))
+            return key[k]
+        faces = []
+        for t in tris:
+            a, b, c = [vid(x, y) for x, y in list(t.exterior.coords)[:3]]
+            (ax_, ay_), (bx_, by_), (cx_, cy_) = pts[a], pts[b], pts[c]
+            if (bx_ - ax_) * (cy_ - ay_) - (by_ - ay_) * (cx_ - ax_) < 0:
+                b, c = c, b
+            faces.append((a, b, c))
+        n = len(pts)
+        rings = [pg.exterior] + list(pg.interiors)
+        side = []
+        for ring in rings:
+            cs = list(ring.coords)
+            for (xa, ya), (xb, yb) in zip(cs[:-1], cs[1:]):
+                i, j = vid(xa, ya), vid(xb, yb)
+                side.append((i, j))
+        n = len(pts)
+        v = [(x, y, z0) for x, y in pts] + [(x, y, z1) for x, y in pts]
+        f = [(n + a, n + b, n + c) for a, b, c in faces] + [(c, b, a) for a, b, c in faces]
+        for i, j in side:
+            f += [(i, j, n + j), (i, n + j, n + i)]
+        meshes.append(trimesh.Trimesh(np.array(v, float), np.array(f), process=False))
     return trimesh.util.concatenate(meshes) if meshes else None
 
 
@@ -2109,9 +2142,11 @@ def _slat_fence(a, b, z0: float, h: float = 1.60, pitch: float = 0.10, w: float 
 
 
 def exclusive_use_parts() -> tuple[list[dict], float]:
-    """Ground-level layout from the exclusive-use DXF: lawns and paving where it draws them, the two strips ΑΧ4/ΑΧ5 beside the
-    ramp at garden level (the ramp landing in front of the garage door ends at the strips, with a retaining wall and a parapet),
-    and slat fences on the common borders of neighbouring exclusive uses. Returns the parts and the fence length (m)."""
+    """Ground-level layout from the exclusive-use DXF (user: what is not drawn as planting is paving): lawns where it draws them,
+    paving on the rest of the exclusive uses and along the boundary, the strips ΑΧ4/ΑΧ5 at garden level (the ramp landing in front
+    of the garage door ends at them, with a retaining wall and a parapet), the tree that the boundary path curves round, and black
+    slat fences on the common borders of neighbouring exclusive uses and on the open sides of ΑΧ1 and ΑΧ6.
+    Returns the parts and the fence length (m)."""
     d = exclusive_use()
     if not d:
         return [], 0.0
@@ -2120,32 +2155,87 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     pits = unary_union([sbox(a, b_, c, e) for (a, b_, c, e) in CA_PITS])
     areas = {a["id"]: Polygon(a["poly"]).buffer(0) for a in d["areas"]}
     owner = {a["id"]: a["owner"] for a in d["areas"]}
+    # inside the boundary walls of the Rhino model (west wall inner face x = -3.00, back wall from (-3.12, 32.97) to (23.17, 28.80),
+    # east wall x = 22.77): nothing of the layout runs past them
+    site_in = Polygon([(-3.00, -5.80), (-3.00, 32.95), (22.77, 28.85), (22.77, -5.80)])
+    grass = unary_union([Polygon(q).buffer(0) for q in d["lawn"]])
 
     def add(name, kind, mesh, **pr):
         if mesh is not None:
             out.append({"name": name, "layer": f"land_{kind}_ax_{len(out)}", "mesh": mesh, "props": {"source": "Διάγραμμα αποκλειστικών χρήσεων (DXF)", **pr}})
-    # ΑΧ4/ΑΧ5: the Rhino landing of the ramp runs on at basement level under them; here they are gardens at ground level
+    # ΑΧ4/ΑΧ5: the Rhino landing of the ramp runs on at basement level under them; here they are at garden level
     strips = unary_union([areas["ΑΧ4"], areas["ΑΧ5"]])
     sx0, sy0, sx1, _ = strips.bounds
     zb = LEVELS["basement"]
     add("Garden fill ΑΧ4–ΑΧ5", "wall", _box_mesh(18.30, sy0 + 0.25, zb - 0.30, sx1 - 0.02, 15.70, -0.06), color="#a3a19c")
     add("Retaining wall ΑΧ4–ΑΧ5 (ramp landing)", "wall", _box_mesh(18.30, sy0, zb - 0.30, sx1 - 0.02, sy0 + 0.25, 0.90), color="#a3a19c",
         landscape="ramp_wall_m2", measure="face_x")
-    lawn = unary_union([Polygon(q).buffer(0) for q in d["lawn"]] + [strips.difference(sbox(0, sy0 - 1, 30, sy0 + 0.25))])
-    lawn = lawn.difference(foot).difference(pits)
-    paving = unary_union([Polygon(q).buffer(0) for q in d["paving"]]).intersection(sbox(-10, -0.05, 40, 40)).difference(foot).difference(pits)
+    lawn = grass.intersection(site_in).difference(foot).difference(pits)
     for k, g in areas.items():                               # lawn of each exclusive use, named after it (7D: who looks after it)
         pc = lawn.intersection(g)
         if pc.area > 0.5:
-            add(f"Lawn {k} ({owner[k]})", "site", _poly_plate(pc, -0.05, 0.0), color="#6f8f4a", tex="grass", tex_m=1.5,
+            add(f"Lawn {k} ({owner[k]})", "site", _poly_plate(pc, -0.05, 0.035), color="#6f8f4a", tex="grass", tex_m=1.5,
                 exclusive_use=k, owner=owner[k], area_m2=round(pc.area, 2))
     rest = lawn.difference(unary_union(list(areas.values())))
     if rest.area > 0.5:
-        add("Lawn common", "site", _poly_plate(rest, -0.05, 0.0), color="#6f8f4a", tex="grass", tex_m=1.5, area_m2=round(rest.area, 2))
+        add("Lawn common", "site", _poly_plate(rest, -0.05, 0.035), color="#6f8f4a", tex="grass", tex_m=1.5, area_m2=round(rest.area, 2))
+    # paving of the exclusive uses where the DXF draws no planting: by the house at the back (ΑΧ2, ΑΧ3), the strips ΑΧ4/ΑΧ5, the side
+    # of ΑΧ1 along the west wall of the house and the front part of ΑΧ6 (the yards on the basement roof carry their stone tiles already)
+    slab_yards = sbox(0.0, -0.05, 18.30, 5.30)
+    for k in ("ΑΧ1", "ΑΧ2", "ΑΧ3", "ΑΧ4", "ΑΧ5", "ΑΧ6"):
+        pc = areas[k].intersection(site_in).difference(grass).difference(foot).difference(pits).difference(slab_yards)
+        z_top = 0.02
+        if k == "ΑΧ1":
+            pc = pc.intersection(sbox(-5, -1.45, 0.0, 20))            # beside the house only; the pool and its planting stay in front
+        if k == "ΑΧ6":
+            z_top = 0.08                                              # the front garden of ΑΧ6 lies 5 cm higher
+            pc = pc.intersection(sbox(-5, -10, 18.30, 20))            # up to the wall of the ramp
+        if pc.area > 0.3:
+            add(f"Paving {k} ({owner[k]})", "site", _poly_plate(pc, z_top - 0.07, z_top), color="#c9c7c1", tex="tile_light", tex_m=1.2,
+                exclusive_use=k, owner=owner[k], area_m2=round(pc.area, 2))
+    # common paving along the west and back walls, carried straight on to the street wall (user) as one raised strip
+    paving = unary_union([Polygon(q).buffer(0) for q in d["paving"]]).intersection(sbox(-10, -0.05, 40, 40))
+    paving = paving.intersection(site_in).difference(foot).difference(pits)
     add("Paving along the boundary", "site", _poly_plate(paving, -0.05, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2,
         area_m2=round(paving.area, 2))
-    # fences on the common borders of the exclusive uses
+    add("Paving along the boundary, front", "site", _poly_plate(sbox(-3.00, -5.80, -1.76, -0.05), -0.85, 0.02), color="#c9c7c1",
+        tex="tile_light", tex_m=1.2, area_m2=round(1.24 * 5.75, 2))
+    add("Paving strip by the entrance path", "site", _box_mesh(7.0, -0.05, 7.40, 5.25, -0.05, 0.03), color="#c9c7c1", tex="tile_light", tex_m=1.2)
+    # planting bed in front of the pool where the path turned right (user): up to the rim, so the pool wall does not show
+    add("Planting bed in front of the pool", "site", _poly_plate(sbox(-1.76, -4.05, 7.20, -3.05), -0.85, 0.0), color="#6f8f4a",
+        tex="grass", tex_m=1.5)
+    # the tree the boundary path curves round (DXF), crown kept off the cantilevers of the house
+    for t in d.get("trees", []):
+        if t["x"] < -1.9 and 0 < t["y"] < 6:
+            rng = np.random.default_rng(7)
+            cx, cy, g, top, r = t["x"] - 0.85, t["y"], 0.02, 8.6, 1.0
+            trunk = trimesh.creation.cylinder(radius=0.15, segment=[(t["x"], t["y"], g), (cx, cy, top - 1.2)], sections=10)
+            add("Tree trunk (DXF)", "vegetation", trunk, color="#5a4330", landscape="visual", measure="count")
+            cl = ([], [])
+            for q in range(36):
+                u = rng.uniform(0, 2 * np.pi)
+                rad = r * np.sqrt(rng.uniform(0, 1)) * 0.85
+                zf = rng.uniform(0.25, 1.0) ** 0.6
+                rr = rng.uniform(0.5, 0.8)
+                bb = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+                bb.apply_scale((rr * 1.2, rr * 1.2, rr * 0.7))
+                bb.apply_translation((cx + rad * np.cos(u), cy + rad * np.sin(u), top - 2.6 + zf * 2.2))
+                cl[q % 2].append(bb)
+            leaf = dict(tex="foliage", tex_m=0.9, landscape="visual", measure="count")
+            add("Tree crown (DXF)", "vegetation", trimesh.util.concatenate(cl[0]), color="#4f7a34", **dict(leaf, landscape="trees"))
+            add("Tree foliage (DXF)", "vegetation", trimesh.util.concatenate(cl[1]), color="#3f6a2c", tint="#b9d39c", **leaf)
+    # fences: common borders of neighbouring exclusive uses (not between the paved strip of ΑΧ3 and ΑΧ4, user), the open west side
+    # of ΑΧ1 and the side of ΑΧ6 along the ramp
     fence_len = 0.0
+
+    def fence(a_, b_, label):
+        nonlocal fence_len
+        sg = LineString([a_, b_]).intersection(site_in.buffer(-0.02))
+        if sg.is_empty or sg.length < 0.5:
+            return
+        a_, b_ = sg.coords[0], sg.coords[-1]
+        add(f"Slat fence {label}", "fence", _slat_fence(a_, b_, 0.0), color="#2f3336", landscape="fence_m", measure="length", exclusive_use=label)
+        fence_len += math.dist(a_, b_)
     ks = sorted(areas)
     for i, ka in enumerate(ks):
         for kb in ks[i + 1:]:
@@ -2155,14 +2245,19 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
                     continue
                 cs = list(ln.coords)
                 for p0, p1 in zip(cs[:-1], cs[1:]):
+                    if {ka, kb} == {"ΑΧ3", "ΑΧ4"} and abs(p0[0] - p1[0]) < 0.3:
+                        continue
                     seg = LineString([p0, p1]).difference(foot.buffer(0.02))
                     for sg in getattr(seg, "geoms", [seg]):
-                        if sg.length < 0.5:
-                            continue
-                        a_, b_ = sg.coords[0], sg.coords[-1]
-                        add(f"Slat fence {ka}|{kb}", "fence", _slat_fence(a_, b_, 0.0), color="#2f3336", landscape="fence_m", measure="length",
-                            exclusive_use=f"{ka}|{kb}")
-                        fence_len += sg.length
+                        if sg.length >= 0.5:
+                            fence(sg.coords[0], sg.coords[-1], f"{ka}|{kb}")
+    ax1 = list(areas["ΑΧ1"].exterior.coords)
+    for p0, p1 in zip(ax1[:-1], ax1[1:]):                    # west side of ΑΧ1, from the planting bed in front to ΑΧ2
+        if max(p0[0], p1[0]) < -1.0:
+            seg = LineString([p0, p1]).intersection(sbox(-10, -4.05, 10, 9.04))
+            if seg.length > 0.5:
+                fence(seg.coords[0], seg.coords[-1], "ΑΧ1")
+    fence((18.20, -5.30), (18.20, 5.25), "ΑΧ6")              # ΑΧ6 along the ramp
     return out, round(fence_len, 2)
 
 
