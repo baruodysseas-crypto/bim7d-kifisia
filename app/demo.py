@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 82
+DEMO_REV = 83
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2293,10 +2293,10 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
                 for sg in getattr(seg, "geoms", [seg]):
                     if sg.length >= 0.5:
                         fence(sg.coords[0], sg.coords[-1], f"{ka}|{kb}")
-    fence((-1.76, 2.60), (-1.76, 6.05), "ΑΧ1")              # west of ΑΧ1: from the planting up to the corner of the building (user)
-    add("Slat fence ΑΧ1 return", "fence", _slat_fence((-1.76, 6.05), (-1.39, 6.05), 0.0), color="#2f3336", landscape="fence_m",
-        measure="length", exclusive_use="ΑΧ1")                # closes on the corner of the cour anglaise wall
-    fence_len += 0.37
+    # ΑΧ1: from the front corner of the building, along the line of its west wall, down to the planting (user)
+    add("Slat fence ΑΧ1", "fence", _slat_fence((-0.03, 5.24), (-0.03, 2.95), 0.0), color="#2f3336", landscape="fence_m",
+        measure="length", exclusive_use="ΑΧ1")
+    fence_len += 2.29
     # decorative fountain (not a pool, user): the stone slab at its west end stops at the water, and the black frame of the
     # fountain closes round that end as well
     add("Stone slab at the fountain", "site", _box_mesh(-3.06, -2.29, -0.20, -1.75, -1.54, 0.12), color="#b8b6b0", tex="tile_light", tex_m=1.2)
