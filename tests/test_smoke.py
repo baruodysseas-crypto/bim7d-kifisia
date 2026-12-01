@@ -574,4 +574,13 @@ def test_exclusive_uses_in_7d_and_3d():
     assert r["by_target_avg"].get("exclusive", 0) > 0
     els = client.get(f"/api/projects/{PID}/elements").json()["elements"]
     assert sum(1 for e in els if e["name"].startswith("Slat fence ΑΧ")) >= 2
-    assert {e["exclusive_use"] for e in els if e.get("exclusive_use") and e["name"].startswith(("Lawn", "Paving"))} == {"ΑΧ1", "ΑΧ2", "ΑΧ3", "ΑΧ4", "ΑΧ5", "ΑΧ6"}
+    assert {k for e in els if e.get("exclusive_use") and e["name"].startswith(("Lawn", "Paving")) for k in e["exclusive_use"].split("|")} == {"ΑΧ1", "ΑΧ2", "ΑΧ3", "ΑΧ4", "ΑΧ5", "ΑΧ6"}
+
+
+def test_ground_levels_meet():
+    """Garden surfaces (paving, lawns, yards, paths) meet their neighbours at the same level: no accidental steps of 1.2–20 cm."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_ground", Path(__file__).resolve().parents[1] / "tools" / "check_ground.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.run() == 0

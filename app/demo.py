@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 90
+DEMO_REV = 99
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -256,6 +256,7 @@ def _oriented_box(p, q, z0, h, t) -> trimesh.Trimesh:
 
 
 T_ROOF = 0.20
+GARDEN_Z = 0.02                    # one level for every garden surface (paving and lawn flush), the finish of the yards on the slab
 YARD_W_FENCE = (7.23, 7.27)        # slat fence between the entrance path and the west yard (x)
 ROOF_BACK_Z = 2.35                # back eaves of the hipped attic roofs above the attic floor (doors 2.05 to the roof terraces)
 EAVES, VERGE = 0.40, 0.20          # roof overhangs drawn in the 3D model (eaves / verge)
@@ -1762,6 +1763,10 @@ def real_parts() -> list[dict]:
             drop |= (c[:, 0] > -3.07) & (c[:, 0] < -0.11) & (c[:, 1] > -2.29) & (c[:, 1] < -1.53)
         if "granite" in it["material"]:                           # the path that turned right in front of the pool (user): planting instead
             drop |= (c[:, 0] > -1.72) & (c[:, 1] > -4.05) & (c[:, 1] < -2.85) & (c[:, 2] < -0.3)
+        if "Soil" in it["material"]:                              # Rhino soil inside the garden (own levels): replaced by the levelled plates
+            drop |= (c[:, 1] > -0.1) | ((c[:, 0] > -1.8) & (c[:, 0] < 7.45) & (c[:, 1] > -5.85) & (c[:, 1] < -3.0)) | ((c[:, 0] > 11.0) & (c[:, 1] > -5.4)) | ((c[:, 0] > -0.2) & (c[:, 0] < 7.3) & (c[:, 1] > -1.7) & (c[:, 2] > -0.5))
+        if "Grass_A" in it["material"]:                           # Rhino grass inside ΑΧ6 and by the fountain: replaced by the levelled plates
+            drop |= ((c[:, 0] > 11.0) & (c[:, 1] > -5.4) & (c[:, 1] < 0.0)) | ((c[:, 0] > -1.5) & (c[:, 0] < 7.3) & (c[:, 1] > -1.7) & (c[:, 1] < 0.0))
         if "Grass_A" in it["material"]:                           # the Rhino grass behind the front yards: replaced by the lawns of the DXF
             drop |= (c[:, 1] > -0.1) & (c[:, 0] > -3.2) & (c[:, 0] < 23.3)
         if "Waves" in it["material"]:                             # the basin water of the export (pieces at two shades): one water surface below
@@ -2179,6 +2184,15 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     add("Retaining wall ΑΧ4–ΑΧ5 (ramp landing)", "wall", _box_mesh(18.30, sy0, zb - 0.30, sx1 - 0.02, sy0 + 0.25, 1.00), color="#a3a19c",
         landscape="ramp_wall_m2", measure="face_x")
     lawn = grass.intersection(site_in).difference(foot).difference(pits)
+    # path along the back boundary wall, 0.80 m wide (user)
+    bl = LineString([(-3.00, 32.95), (22.77, 28.85)])
+    o1, o2 = bl.offset_curve(0.80), bl.offset_curve(-0.80)
+    oc = o1 if site_in.contains(o1.interpolate(0.5, normalized=True)) else o2
+    back_path = Polygon(list(bl.coords) + list(oc.coords)[::-1] if oc is o2 else list(bl.coords) + list(oc.coords)[::-1]).buffer(0)
+    back_path = back_path.buffer(0.3, join_style=2).intersection(site_in).intersection(
+        Polygon(list(bl.coords) + list(oc.coords)[::-1]).buffer(0)) if False else back_path.intersection(site_in)
+    grass = grass.difference(back_path)
+    lawn = lawn.difference(back_path)
     wedge = sbox(-1.80, 9.0, -0.05, 10.60)                   # the end of the lawn strip by the cour anglaise, in front of the hedge: paved (user)
     lawn = lawn.difference(wedge)
     filled = []
@@ -2188,26 +2202,23 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
         filled += small
     lawn = unary_union([lawn] + filled).buffer(0.02, join_style=2).buffer(-0.02, join_style=2).intersection(site_in).difference(foot).difference(pits)
     grass = unary_union([grass] + filled)
-    for k, g in areas.items():                               # lawn of each exclusive use, named after it (7D: who looks after it)
-        pc = lawn.intersection(g)
-        if pc.area > 0.5:
-            add(f"Lawn {k} ({owner[k]})", "site", _poly_plate(pc, -0.05, 0.035), color="#6f8f4a", tex="grass", tex_m=1.5,
-                exclusive_use=k, owner=owner[k], area_m2=round(pc.area, 2))
-    rest = lawn.difference(unary_union(list(areas.values())))
-    if rest.area > 0.5:
-        add("Lawn common", "site", _poly_plate(rest, -0.05, 0.035), color="#6f8f4a", tex="grass", tex_m=1.5, area_m2=round(rest.area, 2))
+    # one lawn for the whole garden (no seams between the exclusive uses), 5 mm under the paving and running 3 cm beneath its edges,
+    # so lawn and paving always meet without a line; the share of each exclusive use is kept in its properties (7D)
+    lawn_all = lawn.buffer(0.03, join_style=2).difference(back_path.buffer(-0.03)).intersection(site_in).difference(_poly(G["ground"])).difference(pits).difference(wedge)
+    shares = {k: round(lawn.intersection(g).area, 2) for k, g in areas.items() if lawn.intersection(g).area > 0.5}
+    add("Lawn back garden", "site", _poly_plate(lawn_all, -0.05, GARDEN_Z - 0.005), color="#6f8f4a", tex="grass", tex_m=1.5,
+        exclusive_use="|".join(shares), area_m2=round(lawn.area, 2), lawn_by_exclusive_use=shares)
     # paving of the exclusive uses where the DXF draws no planting: by the house at the back (ΑΧ2, ΑΧ3), the strips ΑΧ4/ΑΧ5, the side
     # of ΑΧ1 along the west wall of the house and the front part of ΑΧ6 (the yards on the basement roof carry their stone tiles already)
     slab_yards = sbox(0.0, -0.05, 18.30, 5.30)
     ax1_pave = Polygon()
     for k in ("ΑΧ1", "ΑΧ2", "ΑΧ3", "ΑΧ4", "ΑΧ5", "ΑΧ6"):
-        pc = areas[k].intersection(site_in).difference(grass).difference(foot).difference(pits).difference(slab_yards)
-        z_top = 0.02
+        pc = areas[k].intersection(site_in).difference(grass).difference(foot).difference(pits).difference(slab_yards).difference(back_path)
+        z_top = GARDEN_Z
         if k == "ΑΧ1":
             pc = pc.intersection(sbox(-5, -1.45, 0.0, 20))            # beside the house only; the pool and its planting stay in front
         if k == "ΑΧ6":
-            z_top = 0.08                                              # the front garden of ΑΧ6 lies 5 cm higher
-            pc = pc.intersection(sbox(-5, -10, 18.30, 20))            # up to the wall of the ramp
+            pc = pc.intersection(sbox(11.07, -10, 18.30, 20))         # between the fence of the entrance path and the wall of the ramp
         if k == "ΑΧ1":
             ax1_pave = pc                                             # merged below with the boundary paving into one surface
             continue
@@ -2217,14 +2228,14 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     # common paving along the west and back walls, carried straight on to the street wall (user) as one raised strip
     paving = unary_union([Polygon(q).buffer(0) for q in d["paving"]]).intersection(sbox(-10, -0.05, 40, 40))
     paving = paving.intersection(site_in).difference(foot).difference(pits)
-    west = unary_union([paving, ax1_pave, sbox(-3.00, -5.80, -1.76, -0.05), sbox(-3.00, -0.05, 0.0, 10.60)]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
+    west = unary_union([paving, ax1_pave, sbox(-3.00, -5.80, -1.76, -0.05), sbox(-3.00, -0.05, 0.0, 10.60), back_path]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
     west = west.intersection(site_in).difference(foot).difference(pits)
     add("Paving west side and along the boundary", "site", _poly_plate(west, -0.05, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2,
         area_m2=round(west.area, 2), exclusive_use="ΑΧ1", owner=owner["ΑΧ1"])
     add("Paving along the boundary, front (base)", "site", _box_mesh(-3.00, -5.80, -0.85, -1.76, -0.05, -0.05), color="#c9c7c1")
     # strip between the pool and the west yard (user): paved path between two planting rows
-    add("Paving between pool and yard", "site", _poly_plate(sbox(-1.30, -1.05, 7.20, -0.55), -0.30, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2)
-    add("Planting between pool and yard", "site", _poly_plate(unary_union([sbox(-1.30, -1.55, 7.20, -1.05), sbox(-1.30, -0.55, 7.20, -0.05)]), -0.30, 0.0),
+    add("Paving between pool and yard", "site", _poly_plate(sbox(-1.30, -1.05, 7.20, -0.55), -0.30, GARDEN_Z), color="#c9c7c1", tex="tile_light", tex_m=1.2)
+    add("Planting between pool and yard", "site", _poly_plate(unary_union([sbox(-1.30, -1.55, 7.20, -1.05), sbox(-1.30, -0.55, 7.20, -0.05)]), -0.30, GARDEN_Z),
         color="#6f8f4a", tex="grass", tex_m=1.5)
     rng_b = np.random.default_rng(5)
     rows = []
@@ -2239,7 +2250,7 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
         for xx in np.arange(-1.45, 7.0, 0.40):
             b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
             rr = rng_b.uniform(0.22, 0.27)
-            b.apply_scale((rr, rr, rr * 1.4)); b.apply_translation((xx + rng_b.uniform(-0.04, 0.04), yy, -0.56 + rr * 1.3))
+            b.apply_scale((rr, rr, rr * 1.4)); b.apply_translation((xx + rng_b.uniform(-0.04, 0.04), yy, -0.54 + rr * 1.3))
             rows.append(b)
     for xx in np.arange(11.6, 17.4, 0.45):                   # ΑΧ6: a row along the street fence, inside the yard (user)
         b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
@@ -2252,10 +2263,25 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
         rows.append(b)
     add("Planting rows (bushes)", "vegetation", trimesh.util.concatenate(rows), color="#4f7a34", tex="foliage", tex_m=0.9, landscape="visual", measure="count")
     # planting bed in front of the pool where the path turned right (user): up to the rim, so the pool wall does not show
+    # everything else of the garden at the same level, so no ground of other levels shows between the plates
+    covered = [p_["mesh"] for p_ in out if p_["layer"].startswith("land_site")]
+    cov = []
+    for m_ in covered:
+        tops = m_.triangles[m_.face_normals[:, 2] > 0.9]
+        cov += [Polygon(t[:, :2]).buffer(0.005) for t in tops if Polygon(t[:, :2]).area > 1e-6]
+    base = site_in.intersection(sbox(-3.0, -0.05, 22.77, 40)).difference(_poly(G["ground"])).difference(pits)
+    for ex_ in (sbox(18.25, -10, 22.9, 10.55), sbox(0.0, -0.05, 18.30, 5.30), sbox(7.0, -10, 11.1, 5.3)):
+        base = base.difference(ex_)
+    base = base.difference(unary_union(cov)).buffer(-0.004, join_style=2)       # drop the hairlines, then run 2 cm under the neighbours
+    base = base.buffer(0.024, join_style=2).intersection(site_in).difference(pits)
+    base = unary_union([g_ for g_ in getattr(base, "geoms", [base]) if g_.area > 0.02])
+    if not base.is_empty:
+        add("Paving garden (remaining)", "site", _poly_plate(base, -0.05, GARDEN_Z - 0.003), color="#c9c7c1", tex="tile_light", tex_m=1.2,
+            area_m2=round(base.area, 2))
     # path in front of the pool (user): 1.20 m wide, at the level of the entrance path and joined to it, planting beds on both sides
-    add("Planting bed in front of the pool", "site", _poly_plate(unary_union([sbox(-1.76, -4.65, 7.20, -4.35), sbox(-1.76, -3.15, 7.20, -3.02)]), -0.85, -0.56),
+    add("Planting bed in front of the pool", "site", _poly_plate(unary_union([sbox(-1.76, -5.80, 7.27, -4.35), sbox(-1.76, -3.15, 7.27, -3.02)]), -0.85, -0.56),
         color="#6f8f4a", tex="grass", tex_m=1.5)
-    add("Path in front of the pool", "site", _poly_plate(sbox(-1.76, -4.35, 7.40, -3.15), -0.85, -0.58), color="#c9c7c1", tex="tile_light", tex_m=1.2,
+    add("Path in front of the pool", "site", _poly_plate(sbox(-1.76, -4.35, 7.40, -3.15), -0.85, -0.56), color="#c9c7c1", tex="tile_light", tex_m=1.2,
         area_m2=round(9.16 * 1.20, 2))
     # the tree the boundary path curves round (DXF), crown kept off the cantilevers of the house
     for t in d.get("trees", []):
@@ -2298,10 +2324,10 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     fence_len += 2.29
     # decorative fountain (not a pool, user): the stone slab at its west end stops at the water, and the black frame of the
     # fountain closes round that end as well
-    add("Stone slab at the fountain", "site", _box_mesh(-3.06, -2.29, -0.20, -1.75, -1.54, 0.12), color="#b8b6b0", tex="tile_light", tex_m=1.2)
+    add("Stone slab at the fountain", "site", _box_mesh(-3.00, -2.29, -0.20, -1.75, -1.54, GARDEN_Z), color="#b8b6b0", tex="tile_light", tex_m=1.2)
     add("Fountain frame west end", "wall", _box_mesh(-1.75, -3.12, -0.60, -1.65, -1.52, 0.14), color="#2b2d30")
     add("Fountain frame north, west part", "wall", _box_mesh(-1.75, -1.62, -0.30, -0.06, -1.52, 0.14), color="#2b2d30")
-    add("Fountain water", "site", _box_mesh(-1.65, -3.00, -0.25, 7.10, -1.62, 0.09), color="#7fb3e0")
+    add("Fountain water", "site", _box_mesh(-1.65, -3.00, -0.25, 7.10, -1.62, -0.05), color="#7fb3e0")
     fence((18.20, 0.0), (18.20, 5.25), "ΑΧ6")                # ΑΧ6 along the ramp, from the planting to the house (user)
     return out, round(fence_len, 2)
 
