@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 81
+DEMO_REV = 82
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1758,6 +1758,8 @@ def real_parts() -> list[dict]:
         drop = np.zeros(len(f), bool)
         if "Iron_Blurry" in it["material"]:                       # railing across the end of the old ramp landing (now garden ΑΧ4/ΑΧ5)
             drop |= (c[:, 0] > 18.4) & (c[:, 1] > 15.3) & (c[:, 1] < 15.5)
+        if "granite" in it["material"]:                           # slab at the west end of the fountain: rebuilt below without the part over the water
+            drop |= (c[:, 0] > -3.07) & (c[:, 0] < -0.11) & (c[:, 1] > -2.29) & (c[:, 1] < -1.53)
         if "granite" in it["material"]:                           # the path that turned right in front of the pool (user): planting instead
             drop |= (c[:, 0] > -1.72) & (c[:, 1] > -4.05) & (c[:, 1] < -2.85) & (c[:, 2] < -0.3)
         if "Grass_A" in it["material"]:                           # the Rhino grass behind the front yards: replaced by the lawns of the DXF
@@ -2291,7 +2293,14 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
                 for sg in getattr(seg, "geoms", [seg]):
                     if sg.length >= 0.5:
                         fence(sg.coords[0], sg.coords[-1], f"{ka}|{kb}")
-    fence((-1.76, 3.0), (-1.76, 6.0), "ΑΧ1")                # west of ΑΧ1: from the planting to the cour anglaise (user)
+    fence((-1.76, 2.60), (-1.76, 6.05), "ΑΧ1")              # west of ΑΧ1: from the planting up to the corner of the building (user)
+    add("Slat fence ΑΧ1 return", "fence", _slat_fence((-1.76, 6.05), (-1.39, 6.05), 0.0), color="#2f3336", landscape="fence_m",
+        measure="length", exclusive_use="ΑΧ1")                # closes on the corner of the cour anglaise wall
+    fence_len += 0.37
+    # decorative fountain (not a pool, user): the stone slab at its west end stops at the water, and the black frame of the
+    # fountain closes round that end as well
+    add("Stone slab at the fountain", "site", _box_mesh(-3.06, -2.29, -0.20, -1.75, -1.54, 0.12), color="#b8b6b0", tex="tile_light", tex_m=1.2)
+    add("Fountain frame west end", "wall", _box_mesh(-1.75, -3.12, -0.60, -1.65, -1.56, 0.14), color="#2b2d30")
     fence((18.20, 0.0), (18.20, 5.25), "ΑΧ6")                # ΑΧ6 along the ramp, from the planting to the house (user)
     return out, round(fence_len, 2)
 
