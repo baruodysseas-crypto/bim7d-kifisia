@@ -41,7 +41,9 @@ export class Viewer {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.09, rotateSpeed: 0.55, zoomSpeed: 0.7, panSpeed: 0.7, zoomToCursor: true, screenSpacePanning: true,
       minPolarAngle: 0.02, maxPolarAngle: Math.PI * 0.49 });
-    this.controls.addEventListener("start", () => (this._fly = null));            // the user takes over from a camera transition
+    this.controls.addEventListener("start", () => (this._fly = null));
+    this._moved = 0;                                                                // last camera move: AO pauses while the view moves
+    this.controls.addEventListener("change", () => (this._moved = performance.now()));            // the user takes over from a camera transition
     this.clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e4);
     this.U = { uG: { value: new THREE.Vector2() }, uAmp: { value: new THREE.Vector2() }, uProfY: { value: new Float32Array(16) }, uProfV: { value: new Float32Array(16) }, uProfN: { value: 0 } };   // earthquake shaking (damage animation)
     this.beforeRender = null; this.afterRender = null; this.anim = null; this._fly = null;
@@ -95,8 +97,10 @@ export class Viewer {
       this.controls.update();
       this._fitDepth();
       this.sky.position.copy(this.camera.position); this.sky.scale.setScalar(this.camera.far * 0.85);
-      // AO needs the unclipped, still geometry: off with a section cut or while an animation moves the building
-      this.gtao.enabled = this.ao && this.clip.constant > 1e3 && !this.beforeRender;
+      // AO needs the unclipped, still geometry, and it is the heaviest pass: off with a section cut, during an animation,
+      // and while the camera moves (orbit, zoom, transitions), so the navigation stays fluid also on modest graphics cards
+      const still = !this._fly && performance.now() - this._moved > 220;
+      this.gtao.enabled = this.ao && still && this.clip.constant > 1e3 && !this.beforeRender;
       this.composer.render(dt);
       if (this.afterRender) this.afterRender();
     };
