@@ -5,7 +5,42 @@ const TYPE = { apartment: ["Διαμέρισμα", "Apartment"], storage: ["Απ
 const STOREY = { basement: ["Υπόγειο", "Basement"], ground: ["Ισόγειο", "Ground floor"], first: ["1ος όροφος", "1st floor"], second: ["2ος όροφος", "2nd floor"], attic: ["Σοφίτα", "Attic"], all: ["Όλο το κτίριο", "Whole building"] };
 const CAT = [["maintenance", "Συντήρηση & επιθεωρήσεις", "Maintenance & inspections"], ["replacement", "Αντικαταστάσεις", "Replacements"], ["energy", "Ενέργεια", "Energy"],
   ["insurance", "Ασφάλιστρα", "Insurance"], ["cleaning", "Καθαριότητα", "Cleaning"], ["measures", "Ενεργειακές αναβαθμίσεις", "Energy upgrades"]];
-const TARGET = { private: ["Ιδιωτικό (ανά εμβαδόν διαμερίσματος)", "Private (by apartment area)"], private_energy: ["Ενέργεια διαμερίσματος (ανά εμβαδόν)", "Apartment energy (by area)"] };
+const TARGET = { private: ["Ιδιωτικό (ανά εμβαδόν διαμερίσματος)", "Private (by apartment area)"], private_energy: ["Ενέργεια διαμερίσματος (ανά εμβαδόν)", "Apartment energy (by area)"],
+  exclusive: ["Αποκλειστικές χρήσεις ΑΧ (ο δικαιούχος, ανά εμβαδόν ΑΧ)", "Exclusive uses (the holder, by area)"] };
+const OWNER_COL = ["#2f6db3", "#c2622d", "#3f8f4e", "#8a4fb0", "#b8a03a", "#2a9d9d"];
+
+// plan of the plot with the exclusive-use areas coloured by holder (SVG, local frame of the model: x east, y back from the street)
+function exclusivePlan(ex) {
+  const NS = "http://www.w3.org/2000/svg", P = ex.plan || {};
+  const all = [...(P.plot || []), ...ex.areas.flatMap((a) => a.poly)];
+  const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, y0 = Math.min(...ys) - 1, y1 = Math.max(...ys) + 1;
+  const sc = 14, W = (x1 - x0) * sc, Hh = (y1 - y0) * sc;
+  const X = (x) => ((x - x0) * sc).toFixed(1), Y = (y) => ((y1 - y) * sc).toFixed(1);
+  const el = (tag, at, txt) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(at)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
+  const pts = (q) => q.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ");
+  const svg = el("svg", { viewBox: `0 0 ${W.toFixed(0)} ${Hh.toFixed(0)}`, width: "100%", style: "max-height:520px;display:block" });
+  if (P.plot) svg.append(el("polygon", { points: pts(P.plot), fill: "#f3f2ee", stroke: "#555", "stroke-width": 1.5 }));
+  const owners = [...new Set(ex.areas.map((a) => a.owner))];
+  for (const a of ex.areas) {
+    const c = OWNER_COL[owners.indexOf(a.owner) % OWNER_COL.length];
+    svg.append(el("polygon", { points: pts(a.poly), fill: c, "fill-opacity": 0.28, stroke: c, "stroke-width": 1.6 }));
+  }
+  if (P.building) svg.append(el("polygon", { points: pts(P.building), fill: "#d9d4cc", stroke: "#444", "stroke-width": 1.2 }));
+  for (const a of ex.areas) {
+    const [cx, cy] = a.label || [a.poly.reduce((s, p) => s + p[0], 0) / a.poly.length, a.poly.reduce((s, p) => s + p[1], 0) / a.poly.length];
+    const g = el("g", { transform: `translate(${X(cx)},${Y(cy)})${a.upright ? " rotate(-90)" : ""}` });
+    g.append(el("text", { x: 0, y: -2, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: "#222" }, a.id),
+      el("text", { x: 0, y: 11, "text-anchor": "middle", "font-size": 10, fill: "#333" }, `${a.owner} · ${fmt(a.area_m2, 2)} m²`));
+    svg.append(g);
+  }
+  if (P.building) { const b = P.building; const cx = b.reduce((s, p) => s + p[0], 0) / b.length, cy = b.reduce((s, p) => s + p[1], 0) / b.length;
+    svg.append(el("text", { x: X(cx), y: Y(cy), "text-anchor": "middle", "font-size": 11, fill: "#444" }, T("Κτίριο (ισόγειο)", "Building (ground floor)"))); }
+  svg.append(el("text", { x: X((x0 + x1) / 2), y: (Hh - 4).toFixed(0), "text-anchor": "middle", "font-size": 11, fill: "#666" }, T("οδός Ποταμού", "Potamou street")));
+  const leg = h("div", { class: "row", style: { gap: "12px", flexWrap: "wrap", marginTop: "6px" } },
+    owners.map((o, i) => h("span", { class: "small" }, h("span", { style: { display: "inline-block", width: "12px", height: "12px", background: OWNER_COL[i % OWNER_COL.length], opacity: 0.6, marginRight: "4px", verticalAlign: "middle" } }), o)));
+  return h("div", {}, svg, leg);
+}
 const L2 = (pair) => (pair ? pair[S.lang === "el" ? 0 : 1] : "");
 
 export async function fmView(root) {
@@ -46,6 +81,22 @@ export async function fmView(root) {
         h("td", { class: "n" }, fmt(p.total_m2 || p.area_m2, 2)), ...keys.map((k) => h("td", { class: "n" }, numInput(p.keys[k], (v) => { p.keys[k] = v; drawSums(); }, { w: "58px", step: 1 }))))), sumRow))),
     f.common_areas.length ? h("p", { class: "small mutedt" }, T("Κοινόχρηστοι χώροι: ", "Common areas: ") + f.common_areas.map((c) => `${L2(STOREY[c.storey]) || c.storey} ${fmt(c.area_m2, 2)} m²`).join(" · ") + ` (${T("σύνολο", "total")} ${fmt(f.common_areas.reduce((s, c) => s + c.area_m2, 0), 2)} m²)`) : null,
     h("div", { class: "row end", style: { marginTop: "8px" } }, h("span", { class: "small mutedt", style: { marginRight: "auto" } }, T("Τα ονόματα των ιδιοκτητών δεν καταχωρούνται.", "Owners' names are not stored.")), h("button", { class: "btn", onclick: (e) => save(e.target) }, T("Αποθήκευση πίνακα", "Save table")))));
+
+  // ---- exclusive uses of the open space (ΑΧ): who holds which part of the garden, and what its upkeep costs
+  const ex = f.exclusive_use;
+  if (ex) {
+    parts.push(h("div", { class: "card" }, h("h2", {}, T("Αποκλειστικές χρήσεις του ακάλυπτου (ΑΧ1–ΑΧ6)", "Exclusive uses of the open space (ΑΧ1–ΑΧ6)")),
+      h("p", { class: "small mutedt" }, (S.lang === "el" ? ex.source : ex.source_en) || ""),
+      h("div", { class: "grid g2" }, exclusivePlan(ex),
+        h("div", {}, h("table", { class: "small" },
+          h("thead", {}, h("tr", {}, h("th", {}, T("Χώρος", "Area")), h("th", { class: "n" }, "m²"), h("th", {}, T("Κορυφές", "Vertices")), h("th", {}, T("Δικαιούχος", "Holder")), h("th", { class: "n" }, T("Συντήρηση €/έτος", "Upkeep €/year")))),
+          h("tbody", {}, ex.areas.map((a) => h("tr", {}, h("td", {}, a.id), h("td", { class: "n" }, fmt(a.area_m2, 2)), h("td", { class: "small" }, a.vertices), h("td", {}, (S.lang === "el" ? a.owner_name_el : a.owner_name_en) || a.owner), h("td", { class: "n" }, fmt(a.avg_annual)))),
+            h("tr", { style: { fontWeight: 700 } }, h("td", {}, T("Σύνολο", "Total")), h("td", { class: "n" }, fmt(ex.total_m2, 2)), h("td", {}), h("td", {}), h("td", { class: "n" }, fmt(ex.areas.reduce((s, a) => s + a.avg_annual, 0)))))),
+          h("p", { class: "small" }, T(`Οι ΑΧ καλύπτουν ${fmt(ex.total_m2, 2)} m² από τα ${fmt(ex.open_area_m2, 2)} m² του ακάλυπτου (${fmt(ex.share_of_garden * 100, 1)}%). Η συντήρηση του κήπου επιμερίζεται ανάλογα: το ${fmt(ex.share_of_garden * 100, 1)}% στον δικαιούχο κάθε ΑΧ (ανά εμβαδόν της) και το υπόλοιπο ${fmt((1 - ex.share_of_garden) * 100, 1)}% σε όλους, με τη στήλη «Κήπος ισογείου» του πίνακα ποσοστών.`,
+            `The exclusive uses cover ${fmt(ex.total_m2, 2)} m² of the ${fmt(ex.open_area_m2, 2)} m² open space (${fmt(ex.share_of_garden * 100, 1)}%). The garden upkeep is split accordingly: ${fmt(ex.share_of_garden * 100, 1)}% to the holder of each area (by its area) and the remaining ${fmt((1 - ex.share_of_garden) * 100, 1)}% to all, by the «ground-floor garden» column of the table of shares.`)),
+          ex.owners_note ? h("p", { class: "small mutedt" }, ex.owners_note) : null,
+          h("p", { class: "small mutedt" }, T("Στο 3D: τα όρια των ΑΧ κλείνουν με τα ίδια μαύρα κάγκελα των αυλών· κάθε γκαζόν φέρει τον κωδικό της ΑΧ και τον δικαιούχο (κλικ πάνω του).", "In 3D: the borders between exclusive uses are closed with the same black slat fences as the front gardens; each lawn carries its area code and holder (click on it)."))))));
+  }
 
   // ---- allocation of running costs per property
   const catTot = (p, k) => p.avg_annual[k] || 0;

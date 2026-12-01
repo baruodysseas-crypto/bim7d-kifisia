@@ -235,6 +235,29 @@ def _trade_chart(cost, lang):
     return fig
 
 
+def _exclusive_plan(ex, lang):
+    """Plan of the plot with the exclusive-use areas (ΑΧ) coloured by holder."""
+    from matplotlib.patches import Polygon as MPoly
+    fig, ax = plt.subplots(figsize=(4.6, 5.6))
+    P = ex.get("plan") or {}
+    if P.get("plot"):
+        ax.add_patch(MPoly(P["plot"], closed=True, fc="#f3f2ee", ec="#555", lw=1.0))
+    owners = list(dict.fromkeys(a["owner"] for a in ex["areas"]))
+    for a in ex["areas"]:
+        c = C[owners.index(a["owner"]) % len(C)]
+        ax.add_patch(MPoly(a["poly"], closed=True, fc=c, alpha=0.35, ec=c, lw=1.2))
+    if P.get("building"):
+        ax.add_patch(MPoly(P["building"], closed=True, fc="#d9d4cc", ec="#444", lw=1.0))
+    for a in ex["areas"]:
+        cx, cy = a.get("label") or (sum(p[0] for p in a["poly"]) / len(a["poly"]), sum(p[1] for p in a["poly"]) / len(a["poly"]))
+        ax.text(cx, cy, f"{a['id']}\n{a['owner']} · {fmt(a['area_m2'], 2, lang)} m²", ha="center", va="center", fontsize=6.5, color=INK2,
+                rotation=90 if a.get("upright") else 0)
+    ax.autoscale_view()
+    ax.set_aspect("equal")
+    ax.axis("off")
+    return fig
+
+
 def _sens_chart(sens, lang):
     top = sens[:8]
     fig, ax = plt.subplots(figsize=(7.2, 2.4))
@@ -825,6 +848,19 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
         rc = f["reconciliation"]
         d.P(T(f"Μέσος όρος ανά έτος στον ορίζοντα {f['horizon']} ετών, σε σημερινές τιμές. Έλεγχος: το σύνολο που επιμερίζεται ({E(rc['allocated_total'])}) ισούται με το κόστος λειτουργίας του 5D ({E(rc['building_running_total'])}). Η ετήσια αναμενόμενη ζημιά από τους κινδύνους μοιράζεται με τα χιλιοστά οικοπέδου και δεν περιλαμβάνεται στο σύνολο.",
               f"Yearly average over the {f['horizon']}-year horizon, at today's prices. Check: the allocated total ({E(rc['allocated_total'])}) equals the 5D running cost ({E(rc['building_running_total'])}). The expected annual hazard loss is split by plot shares and is not part of the total."), "small")
+        ex = f.get("exclusive_use")
+        if ex:
+            d.H2("Αποκλειστικές χρήσεις του ακάλυπτου (ΑΧ)", "Exclusive uses of the open space")
+            d.P(T(f"Από το διάγραμμα αποκλειστικών χρήσεων: {len(ex['areas'])} χώροι, {F(ex['total_m2'], 2)} m² από τα {F(ex['open_area_m2'], 2)} m² του ακάλυπτου ({F(ex['share_of_garden'] * 100, 1)}%). "
+                  f"Η συντήρηση του κήπου επιμερίζεται ανάλογα: το {F(ex['share_of_garden'] * 100, 1)}% στον δικαιούχο κάθε ΑΧ, ανά εμβαδόν της, και το υπόλοιπο σε όλους με τη στήλη «Κήπος ισογείου». "
+                  "Στο 3D τα όρια των ΑΧ κλείνουν με μαύρα κάγκελα και κάθε γκαζόν φέρει τον κωδικό της ΑΧ και τον δικαιούχο. " + (ex.get("owners_note") or ""),
+                  f"From the exclusive-use diagram: {len(ex['areas'])} areas, {F(ex['total_m2'], 2)} m² of the {F(ex['open_area_m2'], 2)} m² open space ({F(ex['share_of_garden'] * 100, 1)}%). "
+                  f"The garden upkeep is split accordingly: {F(ex['share_of_garden'] * 100, 1)}% to the holder of each area, by its area, and the rest to all by the ground-floor garden column. "
+                  "In 3D the borders of the exclusive uses are closed with black slat fences and each lawn carries its code and holder."))
+            d.img(_exclusive_plan(ex, lang), 95, ("Αποκλειστικές χρήσεις ΑΧ1–ΑΧ6 ανά δικαιούχο.", "Exclusive uses ΑΧ1–ΑΧ6 by holder."))
+            rows = [[a["id"], a.get("vertices") or "", f"{a['owner']} · {a['owner_name_el' if lang == 'el' else 'owner_name_en']}", F(a["area_m2"], 2), F(a["avg_annual"])] for a in ex["areas"]]
+            rows.append([T("Σύνολο", "Total"), "", "", F(ex["total_m2"], 2), F(sum(a["avg_annual"] for a in ex["areas"]))])
+            d.table([T("Χώρος", "Area"), T("Κορυφές", "Vertices"), T("Δικαιούχος", "Holder"), "m²", T("Συντήρηση €/έτος", "Upkeep €/y")], rows, [16, 62, 48, 18, 26], align_right_from=3, total_last=True)
         d.H2("Μητρώο εγκαταστάσεων και περιοδικές εργασίες", "Asset register and periodic tasks")
         rows = []
         for a_ in f["assets"]:

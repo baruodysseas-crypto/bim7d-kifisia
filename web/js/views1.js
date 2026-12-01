@@ -172,6 +172,7 @@ export async function modelView(root) {
     const e = els[id]; const st = S.project.storeys.find((s) => s.id === e.storey);
     const rows = [[T("Κωδικός", "ID"), id], [T("Όνομα", "Name"), e.name], [T("Τύπος", "Type"), kn(e.kind) + " (" + e.ifc_class + ")"], [T("Όροφος", "Storey"), st ? st[S.lang === "el" ? "name_el" : "name_en"] : "—"], [T("Υλικό", "Material"), e.material], [T("Layer", "Layer"), e.layer], [T("Όγκος", "Volume"), e.volume_m3 != null ? fmt(e.volume_m3, 2) + " m³" : "—"], [T("Επιφάνεια", "Area"), e.area_m2 != null ? fmt(e.area_m2, 2) + " m²" : "—"], [T("Μήκος", "Length"), e.length_m != null ? fmt(e.length_m, 2) + " m" : "—"]];
     if (S.damage && S.damage[id] !== undefined) rows.push([T("Λόγος ζημιάς", "Damage ratio"), pct(S.damage[id], 1)]);
+    if (e.exclusive_use) rows.push([T("Αποκλειστική χρήση", "Exclusive use"), e.owner ? `${e.exclusive_use} · ${T("δικαιούχος", "holder")} ${e.owner}` : `${T("όριο", "border")} ${e.exclusive_use}`]);
     info.replaceChildren(h("table", {}, h("tbody", {}, rows.map(([a, b]) => h("tr", {}, h("td", { class: "mutedt" }, a), h("td", {}, b))))));
   };
   // controls

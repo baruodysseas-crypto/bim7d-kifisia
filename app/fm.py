@@ -89,9 +89,23 @@ def compute(project: dict[str, Any], cost_res: dict[str, Any], lcc: dict[str, An
     a_tot = sum(float(p.get("total_m2") or p.get("area_m2") or 0.0) for p in apts) or 1.0
     w_area = {p["id"]: float(p.get("total_m2") or p.get("area_m2") or 0.0) / a_tot for p in apts}
 
+    # exclusive uses of the open space (ΑΧ): their upkeep falls on the owner they are granted to, by area; the rest of the garden
+    # stays common (garden key of the table)
+    ex = project.get("exclusive_use") or {}
+    ex_areas = [a for a in ex.get("areas", []) if any(p["id"] == a.get("owner") for p in props)]
+    ex_tot = sum(float(a["area_m2"]) for a in ex_areas)
+    ex_of: dict[str, float] = {}
+    for a in ex_areas:
+        ex_of[a["owner"]] = ex_of.get(a["owner"], 0.0) + float(a["area_m2"])
+    ex_frac = min(ex_tot / float(ex.get("open_area_m2") or ex_tot or 1.0), 1.0) if ex_tot else 0.0
+    if ex_frac and alloc.get("site") == {"garden": 1.0}:
+        alloc["site"] = {"garden": round(1.0 - ex_frac, 4), "exclusive": round(ex_frac, 4)}
+
     def share(target: str, pid: str) -> float:
         if target in ("private", "private_energy"):
             return w_area.get(pid, 0.0)
+        if target == "exclusive":
+            return ex_of.get(pid, 0.0) / ex_tot if ex_tot else 0.0
         p = next(x for x in props if x["id"] == pid)
         return float(p["keys"].get(target, 0) or 0) / 1000.0
 
@@ -140,6 +154,7 @@ def compute(project: dict[str, Any], cost_res: dict[str, Any], lcc: dict[str, An
         area = float(p.get("total_m2") or p.get("area_m2") or 0.0)
         eal = (risk or {}).get("total_eal_eur", 0.0) * float(p["keys"].get("plot", 0) or 0) / 1000.0
         out_props.append({**{k: p.get(k) for k in ("id", "name_el", "name_en", "type", "storey", "area_m2", "total_m2", "volume_m3", "note")}, "keys": p["keys"],
+                          "exclusive_m2": round(ex_of.get(pid, 0.0), 2),
                           "year1": {k: round(v, 2) for k, v in y1.items()}, "year1_total": round(sum(y1.values()), 2),
                           "avg_annual": {k: round(v, 2) for k, v in avg.items()}, "avg_annual_total": round(sum(avg.values()), 2),
                           "eur_per_m2_year": round(sum(avg.values()) / area, 2) if area else None,
@@ -179,7 +194,15 @@ def compute(project: dict[str, Any], cost_res: dict[str, Any], lcc: dict[str, An
     # service life of each component (for the 4D life timeline)
     life = [{"id": c["id"], "el": c["el"], "en": c["en"], "replace_every": c.get("replace_every"), "replace_pct": c.get("replace_pct"),
              "initial_cost": round(c["initial_cost"])} for c in comps]
-    return {"source": table.get("_source"), "source_en": table.get("_source_en"), "estimated": bool(table.get("estimated")), "keys": table["keys"],
+    ex_out = None
+    if ex_areas:
+        yearly = by_target.get("exclusive", 0.0)
+        names = {p["id"]: (p.get("name_el"), p.get("name_en")) for p in props}
+        ex_out = {"source": ex.get("source"), "source_en": ex.get("source_en"), "owners_note": ex.get("owners_note"), "open_area_m2": ex.get("open_area_m2"),
+                  "total_m2": round(ex_tot, 2), "share_of_garden": round(ex_frac, 4), "plan": ex.get("plan"),
+                  "areas": [{**{k: a.get(k) for k in ("id", "area_m2", "owner", "vertices", "poly", "label", "upright")}, "owner_name_el": names.get(a["owner"], ("", ""))[0],
+                             "owner_name_en": names.get(a["owner"], ("", ""))[1], "avg_annual": round(yearly * float(a["area_m2"]) / ex_tot, 2)} for a in ex_areas]}
+    return {"exclusive_use": ex_out, "source": table.get("_source"), "source_en": table.get("_source_en"), "estimated": bool(table.get("estimated")), "keys": table["keys"],
             "checks": check_table(table), "common_areas": table.get("common_areas", []), "properties": out_props, "horizon": H,
             "by_target_avg": {k: round(v, 2) for k, v in by_target.items()},
             "reconciliation": {"building_running_total": round(bld_running, 0), "allocated_total": round(alloc_total, 0)},

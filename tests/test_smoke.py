@@ -560,3 +560,18 @@ def test_no_visual_gaps():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert mod.run(verbose=False) == []
+
+
+def test_exclusive_uses_in_7d_and_3d():
+    """Exclusive uses (ΑΧ1–ΑΧ6, DXF): areas as in the drawing, a holder for each, garden upkeep moved to the holders without
+    changing the building total, and the fences between neighbouring areas in the model."""
+    r = client.get(f"/api/projects/{PID}/fm").json()
+    ex = r["exclusive_use"]
+    assert [a["id"] for a in ex["areas"]] == ["ΑΧ1", "ΑΧ2", "ΑΧ3", "ΑΧ4", "ΑΧ5", "ΑΧ6"]
+    assert abs(ex["total_m2"] - 521.76) < 0.01 and all(a["owner"] for a in ex["areas"])
+    rc = r["reconciliation"]
+    assert abs(rc["allocated_total"] - rc["building_running_total"]) < 0.001 * rc["building_running_total"]
+    assert r["by_target_avg"].get("exclusive", 0) > 0
+    els = client.get(f"/api/projects/{PID}/elements").json()["elements"]
+    assert sum(1 for e in els if e["name"].startswith("Slat fence ΑΧ")) >= 4
+    assert {e["exclusive_use"] for e in els if e["name"].startswith("Lawn ΑΧ")} >= {"ΑΧ2", "ΑΧ3", "ΑΧ4", "ΑΧ5"}

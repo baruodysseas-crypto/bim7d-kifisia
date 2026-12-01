@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 68
+DEMO_REV = 72
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2010,6 +2010,162 @@ def landscape_quantities(parts: list[dict]) -> dict[str, float]:
     return {k: round(v, 3) for k, v in q.items()}
 
 
+
+# ---------------------------------------------------------------- exclusive uses (ΑΧ1–ΑΧ6) and ground-level layout of their DXF
+def _ax_label(poly, building) -> dict[str, Any]:
+    """Where to write the code of an exclusive-use area on a plan: inside its open part, upright when it is a narrow strip."""
+    g = Polygon(poly).buffer(0).difference(building.buffer(0.3))
+    g = max(getattr(g, "geoms", [g]), key=lambda q: q.area)
+    core = next((g.buffer(-b) for b in (2.0, 1.2, 0.6) if not g.buffer(-b).is_empty), g)
+    core = max(getattr(core, "geoms", [core]), key=lambda q: q.area)
+    pt = core.centroid if core.contains(core.centroid) else core.representative_point()
+    x0, y0, x1, y1 = g.bounds
+    return {"label": [round(pt.x, 2), round(pt.y, 2)], "upright": (x1 - x0) < 3.0 and (y1 - y0) > 2 * (x1 - x0)}
+
+
+def exclusive_use() -> dict[str, Any]:
+    """Exclusive-use areas, planting and paving of the exclusive-use diagram (app/data/exclusive_use.json, made by
+    tools/import_exclusive_use.py), in the local frame. Empty dict when the file is missing."""
+    path = DATA / "exclusive_use.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _ear_clip(pts: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
+    """Triangles of a simple polygon (ear clipping, counter-clockwise input)."""
+    idx = list(range(len(pts)))
+    tris = []
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def inside(p, a, b, c):
+        return cross(a, b, p) >= -1e-12 and cross(b, c, p) >= -1e-12 and cross(c, a, p) >= -1e-12
+    guard = 0
+    while len(idx) > 3 and guard < 10000:
+        guard += 1
+        n = len(idx)
+        for k in range(n):
+            i0, i1, i2 = idx[k - 1], idx[k], idx[(k + 1) % n]
+            a, b, c = pts[i0], pts[i1], pts[i2]
+            if cross(a, b, c) <= 1e-12:
+                continue
+            if any(inside(pts[j], a, b, c) for j in idx if j not in (i0, i1, i2)):
+                continue
+            tris.append((i0, i1, i2))
+            idx.pop(k)
+            break
+        else:
+            break
+    if len(idx) == 3:
+        tris.append(tuple(idx))
+    return tris
+
+
+def _poly_plate(poly, z0: float, z1: float, cell: float = 2.0) -> trimesh.Trimesh | None:
+    """Thin plate of any polygon (concave, skewed edges, holes): cut by a grid into simple pieces, each triangulated by ear
+    clipping (no triangulation engine needed)."""
+    from shapely.geometry import box as _b
+    from shapely.geometry.polygon import orient
+    if poly.is_empty:
+        return None
+    x0, y0, x1, y1 = poly.bounds
+    meshes = []
+    for gx in np.arange(x0, x1, cell):
+        for gy in np.arange(y0, y1, cell):
+            piece = poly.intersection(_b(gx, gy, gx + cell, gy + cell))
+            for pc in getattr(piece, "geoms", [piece]):
+                if pc.geom_type != "Polygon" or pc.area < 1e-4:
+                    continue
+                if pc.interiors:                                   # a hole inside one cell: split once more
+                    m = _poly_plate(pc, z0, z1, cell / 2)
+                    if m is not None:
+                        meshes.append(m)
+                    continue
+                q = list(orient(pc.simplify(0.002), 1.0).exterior.coords)[:-1]
+                n = len(q)
+                if n < 3:
+                    continue
+                tris = _ear_clip(q)
+                v = [(x, y, z0) for x, y in q] + [(x, y, z1) for x, y in q]
+                f = [(n + a, n + b, n + c) for a, b, c in tris] + [(c, b, a) for a, b, c in tris]
+                for i in range(n):
+                    j = (i + 1) % n
+                    f += [(i, j, n + j), (i, n + j, n + i)]
+                meshes.append(trimesh.Trimesh(np.array(v, float), np.array(f), process=False))
+    return trimesh.util.concatenate(meshes) if meshes else None
+
+
+def _slat_fence(a, b, z0: float, h: float = 1.60, pitch: float = 0.10, w: float = 0.04) -> trimesh.Trimesh:
+    """Black vertical-slat fence along a-b (same as the fences of the front gardens): slats every 10 cm and a top rail."""
+    ln = math.dist(a, b)
+    ux, uy = (b[0] - a[0]) / ln, (b[1] - a[1]) / ln
+    ms = []
+    for t in np.arange(0.02, ln - w, pitch):
+        p = (a[0] + ux * t, a[1] + uy * t)
+        q = (a[0] + ux * (t + w), a[1] + uy * (t + w))
+        ms.append(_oriented_box(p, q, z0, h, w))
+    ms.append(_oriented_box(a, b, z0 + h - 0.04, 0.04, w + 0.02))
+    return trimesh.util.concatenate(ms)
+
+
+def exclusive_use_parts() -> tuple[list[dict], float]:
+    """Ground-level layout from the exclusive-use DXF: lawns and paving where it draws them, the two strips ΑΧ4/ΑΧ5 beside the
+    ramp at garden level (the ramp landing in front of the garage door ends at the strips, with a retaining wall and a parapet),
+    and slat fences on the common borders of neighbouring exclusive uses. Returns the parts and the fence length (m)."""
+    d = exclusive_use()
+    if not d:
+        return [], 0.0
+    out: list[dict] = []
+    foot = _poly(G["ground"]).buffer(0.10, join_style=2)
+    pits = unary_union([sbox(a, b_, c, e) for (a, b_, c, e) in CA_PITS])
+    areas = {a["id"]: Polygon(a["poly"]).buffer(0) for a in d["areas"]}
+    owner = {a["id"]: a["owner"] for a in d["areas"]}
+
+    def add(name, kind, mesh, **pr):
+        if mesh is not None:
+            out.append({"name": name, "layer": f"land_{kind}_ax_{len(out)}", "mesh": mesh, "props": {"source": "Διάγραμμα αποκλειστικών χρήσεων (DXF)", **pr}})
+    # ΑΧ4/ΑΧ5: the Rhino landing of the ramp runs on at basement level under them; here they are gardens at ground level
+    strips = unary_union([areas["ΑΧ4"], areas["ΑΧ5"]])
+    sx0, sy0, sx1, _ = strips.bounds
+    zb = LEVELS["basement"]
+    add("Garden fill ΑΧ4–ΑΧ5", "wall", _box_mesh(18.30, sy0 + 0.25, zb - 0.30, sx1 - 0.02, 15.70, -0.06), color="#a3a19c")
+    add("Retaining wall ΑΧ4–ΑΧ5 (ramp landing)", "wall", _box_mesh(18.30, sy0, zb - 0.30, sx1 - 0.02, sy0 + 0.25, 0.90), color="#a3a19c",
+        landscape="ramp_wall_m2", measure="face_x")
+    lawn = unary_union([Polygon(q).buffer(0) for q in d["lawn"]] + [strips.difference(sbox(0, sy0 - 1, 30, sy0 + 0.25))])
+    lawn = lawn.difference(foot).difference(pits)
+    paving = unary_union([Polygon(q).buffer(0) for q in d["paving"]]).intersection(sbox(-10, -0.05, 40, 40)).difference(foot).difference(pits)
+    for k, g in areas.items():                               # lawn of each exclusive use, named after it (7D: who looks after it)
+        pc = lawn.intersection(g)
+        if pc.area > 0.5:
+            add(f"Lawn {k} ({owner[k]})", "site", _poly_plate(pc, -0.05, 0.0), color="#6f8f4a", tex="grass", tex_m=1.5,
+                exclusive_use=k, owner=owner[k], area_m2=round(pc.area, 2))
+    rest = lawn.difference(unary_union(list(areas.values())))
+    if rest.area > 0.5:
+        add("Lawn common", "site", _poly_plate(rest, -0.05, 0.0), color="#6f8f4a", tex="grass", tex_m=1.5, area_m2=round(rest.area, 2))
+    add("Paving along the boundary", "site", _poly_plate(paving, -0.05, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2,
+        area_m2=round(paving.area, 2))
+    # fences on the common borders of the exclusive uses
+    fence_len = 0.0
+    ks = sorted(areas)
+    for i, ka in enumerate(ks):
+        for kb in ks[i + 1:]:
+            common = areas[ka].boundary.intersection(areas[kb].buffer(0.05))
+            for ln in getattr(common, "geoms", [common]):
+                if ln.geom_type != "LineString" or ln.length < 0.8:
+                    continue
+                cs = list(ln.coords)
+                for p0, p1 in zip(cs[:-1], cs[1:]):
+                    seg = LineString([p0, p1]).difference(foot.buffer(0.02))
+                    for sg in getattr(seg, "geoms", [seg]):
+                        if sg.length < 0.5:
+                            continue
+                        a_, b_ = sg.coords[0], sg.coords[-1]
+                        add(f"Slat fence {ka}|{kb}", "fence", _slat_fence(a_, b_, 0.0), color="#2f3336", landscape="fence_m", measure="length",
+                            exclusive_use=f"{ka}|{kb}")
+                        fence_len += sg.length
+    return out, round(fence_len, 2)
+
+
 def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dict[str, trimesh.Trimesh]]:
     members = json.loads((DATA / "members.json").read_text(encoding="utf-8"))
     windows = json.loads((DATA / "windows.json").read_text(encoding="utf-8"))
@@ -2024,6 +2180,9 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
         land_q.pop("trees", None)                              # the trees are the crowns rebuilt at the places of the Rhino planting
         parts += rp                                            # the balcony frames are now the DXF posts and frame beams
         parts += connect_real_parts(parts)                     # fixings missing from the Rhino export (nothing hangs in the air)
+        ax_parts, ax_fence = exclusive_use_parts()             # ground-level layout and borders of the exclusive uses (their DXF)
+        parts += ax_parts
+        land_q["fence_m"] = round(land_q.get("fence_m", 0.0) + ax_fence, 3)
     else:
         land_q = {}
         parts += land
@@ -2122,4 +2281,12 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
     }
     project["meta"]["location"]["address"] = "Ποταμού 4, Ο.Τ. 426, Νέα Κηφισιά"
     project["properties"] = fm.demo_properties()
+    ex = exclusive_use()
+    if ex:                                                     # 7D: exclusive uses of the open space (ΑΧ1–ΑΧ6) with their owners and the plan
+        gpoly = _poly(G["ground"])
+        project["exclusive_use"] = {
+            "source": ex["source"], "source_en": ex["source_en"], "owners_note": ex.get("owners_note"),
+            "open_area_m2": round(ex["plot_area_m2"] - PERMIT["declared"]["coverage_m2"], 2),
+            "areas": [{**{k: a[k] for k in ("id", "area_m2", "owner", "vertices", "poly")}, **_ax_label(a["poly"], gpoly)} for a in ex["areas"]],
+            "plan": {"plot": [list(p) for p in PLOT], "building": [[round(x, 3), round(y, 3)] for x, y in gpoly.exterior.coords]}}
     return project, meshes
