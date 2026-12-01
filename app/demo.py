@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 88
+DEMO_REV = 90
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2179,6 +2179,8 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     add("Retaining wall ΑΧ4–ΑΧ5 (ramp landing)", "wall", _box_mesh(18.30, sy0, zb - 0.30, sx1 - 0.02, sy0 + 0.25, 1.00), color="#a3a19c",
         landscape="ramp_wall_m2", measure="face_x")
     lawn = grass.intersection(site_in).difference(foot).difference(pits)
+    wedge = sbox(-1.80, 9.0, -0.05, 10.60)                   # the end of the lawn strip by the cour anglaise, in front of the hedge: paved (user)
+    lawn = lawn.difference(wedge)
     filled = []
     for k in ("ΑΧ2", "ΑΧ3"):                                 # slivers between the hatches of the DXF become lawn too (no lines in the grass)
         free = areas[k].intersection(site_in).difference(foot).difference(pits).difference(grass)
@@ -2215,7 +2217,7 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     # common paving along the west and back walls, carried straight on to the street wall (user) as one raised strip
     paving = unary_union([Polygon(q).buffer(0) for q in d["paving"]]).intersection(sbox(-10, -0.05, 40, 40))
     paving = paving.intersection(site_in).difference(foot).difference(pits)
-    west = unary_union([paving, ax1_pave, sbox(-3.00, -5.80, -1.76, -0.05)]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
+    west = unary_union([paving, ax1_pave, sbox(-3.00, -5.80, -1.76, -0.05), sbox(-3.00, -0.05, 0.0, 10.60)]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
     west = west.intersection(site_in).difference(foot).difference(pits)
     add("Paving west side and along the boundary", "site", _poly_plate(west, -0.05, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2,
         area_m2=round(west.area, 2), exclusive_use="ΑΧ1", owner=owner["ΑΧ1"])
