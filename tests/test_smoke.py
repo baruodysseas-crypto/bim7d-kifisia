@@ -573,5 +573,5 @@ def test_exclusive_uses_in_7d_and_3d():
     assert abs(rc["allocated_total"] - rc["building_running_total"]) < 0.001 * rc["building_running_total"]
     assert r["by_target_avg"].get("exclusive", 0) > 0
     els = client.get(f"/api/projects/{PID}/elements").json()["elements"]
-    assert sum(1 for e in els if e["name"].startswith("Slat fence ΑΧ")) >= 4
-    assert {e["exclusive_use"] for e in els if e["name"].startswith(("Lawn ΑΧ", "Paving ΑΧ"))} == {"ΑΧ1", "ΑΧ2", "ΑΧ3", "ΑΧ4", "ΑΧ5", "ΑΧ6"}
+    assert sum(1 for e in els if e["name"].startswith("Slat fence ΑΧ")) >= 2
+    assert {e["exclusive_use"] for e in els if e.get("exclusive_use") and e["name"].startswith(("Lawn", "Paving"))} == {"ΑΧ1", "ΑΧ2", "ΑΧ3", "ΑΧ4", "ΑΧ5", "ΑΧ6"}

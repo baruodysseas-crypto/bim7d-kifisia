@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 86
+DEMO_REV = 88
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1756,8 +1756,6 @@ def real_parts() -> list[dict]:
             f = f[~inside]
         c = Vi[f].mean(axis=1)
         drop = np.zeros(len(f), bool)
-        if "Iron_Blurry" in it["material"]:                       # railing inside the cour anglaise of ΑΧ1 (user: removed)
-            drop |= (c[:, 0] > -1.5) & (c[:, 0] < 0.3) & (c[:, 1] > 5.9) & (c[:, 1] < 9.2)
         if "Iron_Blurry" in it["material"]:                       # railing across the end of the old ramp landing (now garden ΑΧ4/ΑΧ5)
             drop |= (c[:, 0] > 18.4) & (c[:, 1] > 15.3) & (c[:, 1] < 15.5)
         if "granite" in it["material"]:                           # slab at the west end of the fountain: rebuilt below without the part over the water
@@ -2199,6 +2197,7 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     # paving of the exclusive uses where the DXF draws no planting: by the house at the back (ΑΧ2, ΑΧ3), the strips ΑΧ4/ΑΧ5, the side
     # of ΑΧ1 along the west wall of the house and the front part of ΑΧ6 (the yards on the basement roof carry their stone tiles already)
     slab_yards = sbox(0.0, -0.05, 18.30, 5.30)
+    ax1_pave = Polygon()
     for k in ("ΑΧ1", "ΑΧ2", "ΑΧ3", "ΑΧ4", "ΑΧ5", "ΑΧ6"):
         pc = areas[k].intersection(site_in).difference(grass).difference(foot).difference(pits).difference(slab_yards)
         z_top = 0.02
@@ -2207,16 +2206,20 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
         if k == "ΑΧ6":
             z_top = 0.08                                              # the front garden of ΑΧ6 lies 5 cm higher
             pc = pc.intersection(sbox(-5, -10, 18.30, 20))            # up to the wall of the ramp
+        if k == "ΑΧ1":
+            ax1_pave = pc                                             # merged below with the boundary paving into one surface
+            continue
         if pc.area > 0.3:
             add(f"Paving {k} ({owner[k]})", "site", _poly_plate(pc, z_top - 0.07, z_top), color="#c9c7c1", tex="tile_light", tex_m=1.2,
                 exclusive_use=k, owner=owner[k], area_m2=round(pc.area, 2))
     # common paving along the west and back walls, carried straight on to the street wall (user) as one raised strip
     paving = unary_union([Polygon(q).buffer(0) for q in d["paving"]]).intersection(sbox(-10, -0.05, 40, 40))
     paving = paving.intersection(site_in).difference(foot).difference(pits)
-    add("Paving along the boundary", "site", _poly_plate(paving, -0.05, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2,
-        area_m2=round(paving.area, 2))
-    add("Paving along the boundary, front", "site", _poly_plate(sbox(-3.00, -5.80, -1.76, -0.05), -0.85, 0.02), color="#c9c7c1",
-        tex="tile_light", tex_m=1.2, area_m2=round(1.24 * 5.75, 2))
+    west = unary_union([paving, ax1_pave, sbox(-3.00, -5.80, -1.76, -0.05)]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
+    west = west.intersection(site_in).difference(foot).difference(pits)
+    add("Paving west side and along the boundary", "site", _poly_plate(west, -0.05, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2,
+        area_m2=round(west.area, 2), exclusive_use="ΑΧ1", owner=owner["ΑΧ1"])
+    add("Paving along the boundary, front (base)", "site", _box_mesh(-3.00, -5.80, -0.85, -1.76, -0.05, -0.05), color="#c9c7c1")
     # strip between the pool and the west yard (user): paved path between two planting rows
     add("Paving between pool and yard", "site", _poly_plate(sbox(-1.30, -1.05, 7.20, -0.55), -0.30, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2)
     add("Planting between pool and yard", "site", _poly_plate(unary_union([sbox(-1.30, -1.55, 7.20, -1.05), sbox(-1.30, -0.55, 7.20, -0.05)]), -0.30, 0.0),
@@ -2284,24 +2287,13 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
         a_, b_ = sg.coords[0], sg.coords[-1]
         add(f"Slat fence {label}", "fence", _slat_fence(a_, b_, 0.0), color="#2f3336", landscape="fence_m", measure="length", exclusive_use=label)
         fence_len += math.dist(a_, b_)
-    # borders between exclusive uses at the back: only between the two strips ΑΧ4|ΑΧ5 and across their ends (user: none in the middle
-    # of the back garden, none between ΑΧ3 and ΑΧ4 along the wall)
-    for ka, kb in (("ΑΧ4", "ΑΧ5"), ("ΑΧ3", "ΑΧ4"), ("ΑΧ3", "ΑΧ5")):
-        common = areas[ka].boundary.intersection(areas[kb].buffer(0.05))
-        for ln in getattr(common, "geoms", [common]):
-            if ln.geom_type != "LineString" or ln.length < 0.8:
-                continue
-            cs = list(ln.coords)
-            for p0, p1 in zip(cs[:-1], cs[1:]):
-                if {ka, kb} == {"ΑΧ3", "ΑΧ4"} and abs(p0[0] - p1[0]) < 0.3:
-                    continue
-                seg = LineString([p0, p1]).difference(foot.buffer(0.02))
-                for sg in getattr(seg, "geoms", [seg]):
-                    if sg.length >= 0.5:
-                        fence(sg.coords[0], sg.coords[-1], f"{ka}|{kb}")
+    # no fences in ΑΧ4/ΑΧ5 (user): the strips stay open, closed by the boundary wall and the parapet over the ramp
     # cour anglaise of ΑΧ1: one uniform stone coping round its three open sides (user), no railings
     cop = sbox(-1.45, 5.98, -0.005, 9.11).difference(sbox(-1.14, 6.29, 0.0, 8.79))
     add("Cour anglaise coping", "site", _poly_plate(cop, 0.10, 0.16), color="#d8d4cc", tex="tile_light", tex_m=1.2)
+    add("Slat fence ΑΧ1", "fence", _slat_fence((-0.03, 5.24), (-0.03, 2.95), 0.0), color="#2f3336", landscape="fence_m",
+        measure="length", exclusive_use="ΑΧ1")
+    fence_len += 2.29
     # decorative fountain (not a pool, user): the stone slab at its west end stops at the water, and the black frame of the
     # fountain closes round that end as well
     add("Stone slab at the fountain", "site", _box_mesh(-3.06, -2.29, -0.20, -1.75, -1.54, 0.12), color="#b8b6b0", tex="tile_light", tex_m=1.2)
