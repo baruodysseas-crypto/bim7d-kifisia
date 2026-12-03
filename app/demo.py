@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 100
+DEMO_REV = 101
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1620,7 +1620,7 @@ def _clip_convex(pts, x0=None, x1=None, y0=None, y1=None):
     return [tuple(c) for c in list(P.exterior.coords)[:-1]] if not P.is_empty and P.area > 0.01 else None
 
 
-REAL_RAMP = (18.25, 22.85, 15.60)
+REAL_RAMP = (18.25, 23.30, 15.60)
 PLOT_X = (-3.2, 23.3)            # ramp + landing of the real (Rhino) model: x from, x to, y end of the landing
 
 
@@ -1638,10 +1638,13 @@ def _real_site_plate() -> trimesh.Trimesh:
         cut = sorted((h[1], h[3]) for h in holes if h[0] < xm < h[2])
         ylo = -1e3
         for (ha, hb) in cut + [(1e3, 1e3)]:
+            if ha <= ylo + 1e-3:                               # overlapping openings: nothing left between them
+                ylo = max(ylo, hb)
+                continue
             pc = _clip_convex(PLOT, x0=xa, x1=xb, y0=ylo, y1=ha)
             if pc:
                 pieces.append(pc)
-            ylo = hb
+            ylo = max(ylo, hb)
     return trimesh.util.concatenate([_convex_plate(pc, -1.60, -1.30) for pc in pieces])
 
 
@@ -2368,6 +2371,19 @@ def site_surround_parts(parts: list[dict]) -> list[dict]:
     return out
 
 
+def ramp_fill_parts() -> list[dict]:
+    """Under the ramp to the basement (Rhino ramp, x 18.30–22.85): solid reinforced concrete (user), from 1 cm under the ramp
+    surface down to the foundation level, along the slope and under the landing in front of the garage door."""
+    prof = [(-6.25, -0.72), (-5.50, -0.76), (5.75, -2.56), (10.55, -2.56)]
+    z_bot = -3.35
+    sec = Polygon([(y, z - 0.01) for y, z in prof] + [(10.55, z_bot), (-6.25, z_bot)])
+    m = _poly_plate(sec, 18.30, 22.85)
+    m = trimesh.Trimesh(m.vertices[:, [2, 0, 1]], m.faces, process=False)
+    return [{"name": "Ramp fill, reinforced concrete", "layer": "land_wall_ramp_fill", "mesh": m,
+             "props": {"color": "#a3a19c", "material": "Οπλισμένο σκυρόδεμα C25/30", "volume_m3": round(abs(m.volume), 2),
+                       "source": "γέμισμα κάτω από τη ράμπα του υπογείου (οπλισμένο σκυρόδεμα)"}}]
+
+
 def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dict[str, trimesh.Trimesh]]:
     members = json.loads((DATA / "members.json").read_text(encoding="utf-8"))
     windows = json.loads((DATA / "windows.json").read_text(encoding="utf-8"))
@@ -2385,6 +2401,7 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
         ax_parts, ax_fence = exclusive_use_parts()             # ground-level layout and borders of the exclusive uses (their DXF)
         parts += ax_parts
         parts += site_surround_parts(parts)                    # lawn at street level round the plot, soil fill below it (user)
+        parts += ramp_fill_parts()                             # the ramp to the basement sits on solid reinforced concrete (user)
         land_q["fence_m"] = round(land_q.get("fence_m", 0.0) + ax_fence, 3)
     else:
         land_q = {}
