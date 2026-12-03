@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 124
+DEMO_REV = 125
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2628,35 +2628,49 @@ def _trim_walls_at_columns(parts: list[dict], skin: float = 0.02) -> None:
                 b = c.bounds
                 rect = _b(b[0][0], b[0][1], b[1][0], b[1][1])
                 is_box = len(c.vertices) <= 8 or (c.is_watertight and abs(c.volume - rect.area * (b[1][2] - b[0][2])) < 0.02 * max(c.volume, 1e-6))
-                hit = [g for g, z0, z1 in rc if z0 < b[1][2] - 0.01 and z1 > b[0][2] + 0.01 and g.intersection(rect).area > 1e-5]
+                hit = [(g, z0, z1) for g, z0, z1 in rc if z0 < b[1][2] - 0.01 and z1 > b[0][2] + 0.01 and g.intersection(rect).area > 1e-5]
                 # a wall piece with openings is rectilinear (all faces axis-aligned): it is cut band by band in height
                 ortho = bool(len(c.face_normals)) and bool(np.all(np.isclose(np.abs(c.face_normals), 0, atol=1e-4) |
                                                                np.isclose(np.abs(c.face_normals), 1, atol=1e-4)))
                 if not hit or not (is_box or ortho):
                     new.append(c)
                     continue
-                cutter = unary_union(hit)
-                if external:
-                    cutter = cutter.difference(outer)
-                if rect.intersection(cutter).area < 1e-5:
-                    new.append(c)
-                    continue
-                zs = sorted({round(float(v), 4) for v in c.vertices[:, 2]})
-                bands = [(b[0][2], b[1][2])] if is_box else list(zip(zs[:-1], zs[1:]))
-                pieces = []
-                for za, zb in bands:
+                # bands: the levels of the piece itself and the tops / bottoms of the columns it meets (a column that stops
+                # under a beam or a short post cuts the wall only over its own height)
+                zs = {round(float(b[0][2]), 4), round(float(b[1][2]), 4)}
+                if not is_box:
+                    zs |= {round(float(v), 4) for v in c.vertices[:, 2]}
+                zs |= {round(float(v), 4) for _, z0, z1 in hit for v in (z0, z1) if b[0][2] < v < b[1][2]}
+                zs = sorted(zs)
+                pieces, expect, failed, touched = [], 0.0, False, False
+                for za, zb in zip(zs[:-1], zs[1:]):
                     if zb - za < 1e-3:
                         continue
                     sec = rect if is_box else _plan_section(c, (za + zb) / 2)
                     if sec is None:
-                        continue
-                    rest = sec.difference(cutter)
+                        failed = True                                   # a band that cannot be read: the piece stays whole
+                        break
+                    expect += sec.area * (zb - za)
+                    band_cut = [g for g, z0, z1 in hit if z0 < zb - 0.005 and z1 > za + 0.005]
+                    cutter = unary_union(band_cut) if band_cut else Polygon()
+                    if external and not cutter.is_empty:
+                        cutter = cutter.difference(outer)
+                    if not cutter.is_empty and sec.intersection(cutter).area > 1e-5:
+                        touched = True
+                    rest = sec.difference(cutter) if not cutter.is_empty else sec
                     for g in getattr(rest, "geoms", [rest]):
                         if g.is_empty or g.area < 1e-5 or g.geom_type != "Polygon":
                             continue
                         for r in _rects_of(g):
                             if (r[2] - r[0]) > 0.003 and (r[3] - r[1]) > 0.003:
                                 pieces.append(_box_mesh(r[0], r[1], za, r[2], r[3], zb))
+                if not touched:
+                    new.append(c)
+                    continue
+                # the bands must rebuild the whole piece (same volume before the cut), otherwise it stays as it was
+                if not is_box and (failed or (c.is_watertight and abs(expect - abs(c.volume)) > 0.01 * abs(c.volume) + 1e-3)):
+                    new.append(c)
+                    continue
                 if not pieces and not is_box:
                     new.append(c)
                     continue
