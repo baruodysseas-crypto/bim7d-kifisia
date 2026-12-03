@@ -220,22 +220,40 @@ def get_settings(pid: str) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------- model & elements
+def _glb_response(f: Path, request: Request) -> Response:
+    """The 3D model, gzip-compressed (about a third of the size: it loads on a slow connection too). The compressed copy is made
+    once next to the file and remade when the model changes; the ETag lets the browser revalidate without downloading again."""
+    etag = f'"{int(f.stat().st_mtime_ns)}-{f.stat().st_size}"'
+    hdr = {"Cache-Control": "no-cache", "ETag": etag, "Vary": "Accept-Encoding"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=hdr)
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        gz = f.with_suffix(f.suffix + ".gz")
+        if not gz.exists() or gz.stat().st_mtime_ns < f.stat().st_mtime_ns:
+            import gzip as _gz
+            tmp = gz.with_suffix(".tmp")
+            tmp.write_bytes(_gz.compress(f.read_bytes(), 6))
+            tmp.replace(gz)
+        return FileResponse(gz, media_type="model/gltf-binary", headers={**hdr, "Content-Encoding": "gzip"})
+    return FileResponse(f, media_type="model/gltf-binary", headers=hdr)
+
+
 @app.get("/api/projects/{pid}/model.glb")
-def model_glb(pid: str) -> Response:
+def model_glb(pid: str, request: Request) -> Response:
     get_project(pid)
     f = store.glb_path(pid)
     if not f.exists():
         raise HTTPException(404, "no 3D model yet")
-    return FileResponse(f, media_type="model/gltf-binary", headers={"Cache-Control": "no-cache"})
+    return _glb_response(f, request)
 
 
 @app.get("/api/projects/{pid}/skeleton.glb")
-def skeleton_glb(pid: str) -> Response:
+def skeleton_glb(pid: str, request: Request) -> Response:
     get_project(pid)
     f = store.skeleton_glb_path(pid)
     if not f.exists():
         raise HTTPException(404, "no frame model")
-    return FileResponse(f, media_type="model/gltf-binary", headers={"Cache-Control": "no-cache"})
+    return _glb_response(f, request)
 
 
 @app.get("/api/projects/{pid}/skeleton")

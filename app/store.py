@@ -159,3 +159,7 @@ def ensure_demo() -> None:
     if sk_items:
         ingest.export_glb(sk_items, sk_meshes, skeleton_glb_path(pid))
         (project_dir(pid) / "skeleton.json").write_text(json.dumps(sk_items, ensure_ascii=False), encoding="utf-8")
+    import gzip as _gz
+    for f in (glb_path(pid), skeleton_glb_path(pid)):
+        if f.exists():  # compressed copy served to browsers (about a third of the size)
+            f.with_suffix(f.suffix + ".gz").write_bytes(_gz.compress(f.read_bytes(), 6))
