@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 121
+DEMO_REV = 123
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1509,8 +1509,127 @@ def _deck(st: str) -> dict | None:
             "posts": [tuple(r) for r in s["posts"]], "glass": [Polygon(q).buffer(0) for q in s.get("glass", [])]}
 
 
-def _interior(add, st: str, z_floor: float, z_next: float, meta: dict) -> None:
-    """Interior partitions of the floor plan (one element per storey) with their doors, lintels and the masonry above the doors."""
+WALL_T_FRAME = 0.25                 # partition that meets a column / RC wall: as thick as the frame, flush with it (user)
+WALL_T_FREE = 0.10                  # free-standing partition (user)
+
+
+def _frame_sections(st: str) -> list:
+    """Plan sections of the columns and RC walls of a storey (frame DXF)."""
+    FR = _frame()
+    if not FR or st not in FR["levels"]:
+        return []
+    return [_clean_poly(c["poly"]) for c in FR["levels"][st]["columns"]]
+
+
+def _normalize_partitions(st: str, rects: list) -> list[tuple[float, float, float, float]]:
+    """Partitions in two thicknesses only (user): 0.25 m where the wall meets a column or RC wall – as thick as the frame and flush
+    with its faces – and 0.10 m for the free-standing ones. Collinear pieces of one wall (split by doors) form one line with one
+    thickness and one axis, so all walls are aligned. Pieces drawn inside a column are the column; thin linings (plaster strips of
+    a few cm drawn beside a wall) are merged into that wall; scraps under 15 cm are dropped (the joining step closes the joints)."""
+    from shapely.geometry import box as _b
+    cols = _frame_sections(st)
+    cu = unary_union(cols) if cols else Polygon()
+    R = []
+    for r in rects:                                           # the part of a drawn wall inside a column is the column
+        g = _b(*r)
+        if not cols or g.intersection(cu).area < 1e-4:
+            R.append(list(r))
+            continue
+        rest = g.difference(cu)
+        for p_ in getattr(rest, "geoms", [rest]):
+            if p_.geom_type == "Polygon" and not p_.is_empty:
+                for q in _rects_of(p_):
+                    if max(q[2] - q[0], q[3] - q[1]) >= 0.15 and min(q[2] - q[0], q[3] - q[1]) >= 0.03:
+                        R.append(list(q))
+    # thin linings merged into the parallel wall they lie against
+    def horiz(r):
+        return (r[2] - r[0]) >= (r[3] - r[1])
+    used = set()
+    for i, r in enumerate(R):
+        t = min(r[2] - r[0], r[3] - r[1])
+        if t >= 0.08:
+            continue
+        for j, q in enumerate(R):
+            if j == i or j in used or horiz(q) != horiz(r) or min(q[2] - q[0], q[3] - q[1]) < 0.08:
+                continue
+            gi, gj = _b(*r), _b(*q)
+            if gi.distance(gj) < 0.01 and gi.buffer(0.01).intersection(gj).length if False else gi.distance(gj) < 0.01:
+                ov = (min(r[2], q[2]) - max(r[0], q[0])) if horiz(r) else (min(r[3], q[3]) - max(r[1], q[1]))
+                if ov > 0.5 * max(r[2] - r[0], r[3] - r[1]):
+                    used.add(i)
+                    break
+    for i, r in enumerate(R):                                 # a lining against a column / RC wall is its plaster, not a wall
+        if min(r[2] - r[0], r[3] - r[1]) < 0.08 and cols:
+            g = _b(*r)
+            if g.distance(cu) < 0.01 and g.buffer(0.012).intersection(cu).area > 0.3 * g.area:
+                used.add(i)
+    R = [r for i, r in enumerate(R) if i not in used and max(r[2] - r[0], r[3] - r[1]) >= 0.15]
+    # lines: collinear pieces (same orientation, axes within 12 cm, gaps along the axis up to 1.3 m)
+    items = []
+    for r in R:
+        h = horiz(r)
+        ax_ = (r[1] + r[3]) / 2 if h else (r[0] + r[2]) / 2
+        a0, a1 = (r[0], r[2]) if h else (r[1], r[3])
+        items.append({"h": h, "ax": ax_, "a0": a0, "a1": a1, "r": r})
+    par = list(range(len(items)))                           # union-find: a line is every piece linked to another one
+
+    def find(i):
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+    for i, a_ in enumerate(items):
+        for j in range(i + 1, len(items)):
+            b_ = items[j]
+            if a_["h"] == b_["h"] and abs(a_["ax"] - b_["ax"]) < 0.17 and max(a_["a0"] - b_["a1"], b_["a0"] - a_["a1"]) < 1.3:
+                par[find(i)] = find(j)
+    gd: dict[int, list] = {}
+    for i, it in enumerate(items):
+        gd.setdefault(find(i), []).append(it)
+    groups = list(gd.values())
+    out = []
+    for g in groups:
+        h = g[0]["h"]
+        L = sum(q["a1"] - q["a0"] for q in g)
+        axis = sum(q["ax"] * (q["a1"] - q["a0"]) for q in g) / max(L, 1e-6)
+        # columns met by the line (at an end or along it), within 5 cm of a piece of the line
+        cands = []
+        for q in g:
+            pg = _b(q["a0"], axis - 0.15, q["a1"], axis + 0.15) if h else _b(axis - 0.15, q["a0"], axis + 0.15, q["a1"])
+            reach = _b(q["a0"] - 0.30, axis - 0.06, q["a1"] + 0.30, axis + 0.06) if h else _b(axis - 0.06, q["a0"] - 0.30, axis + 0.06, q["a1"] + 0.30)
+            for c in cols:
+                if not c.intersects(reach):
+                    continue
+                c0, c1 = (c.bounds[1], c.bounds[3]) if h else (c.bounds[0], c.bounds[2])
+                if c1 - c0 <= WALL_T_FRAME + 0.06:
+                    cands.append((c0 + c1) / 2)
+                else:
+                    cands += [c0 + WALL_T_FRAME / 2, c1 - WALL_T_FRAME / 2]
+        if cands:
+            t = WALL_T_FRAME
+            axis = min(cands, key=lambda v: abs(v - axis))
+        else:
+            t = WALL_T_FREE
+            # a free wall on the line of a column / RC wall (across a door) is flush with one face of it
+            g0, g1 = min(q["a0"] for q in g), max(q["a1"] for q in g)
+            faces = []
+            for c in cols:
+                c0, c1 = (c.bounds[1], c.bounds[3]) if h else (c.bounds[0], c.bounds[2])
+                a0c, a1c = (c.bounds[0], c.bounds[2]) if h else (c.bounds[1], c.bounds[3])
+                if c0 - 0.05 <= axis <= c1 + 0.05 and max(a0c - g1, g0 - a1c) < 1.3:
+                    faces += [c0 + t / 2, c1 - t / 2]
+            if faces:
+                axis = min(faces, key=lambda v: abs(v - axis))
+        for q in g:
+            if h:
+                out.append((round(q["a0"], 4), round(axis - t / 2, 4), round(q["a1"], 4), round(axis + t / 2, 4)))
+            else:
+                out.append((round(axis - t / 2, 4), round(q["a0"], 4), round(axis + t / 2, 4), round(q["a1"], 4)))
+    return out
+
+
+def partition_rects(st: str) -> tuple[list, list]:
+    """Final plan rectangles of the partitions of storey `st` (normalized, joined) and the walls hanging under stairs."""
     rects = OPENINGS["partitions"].get(st, [])
     pw = _plan_walls(st)
     if pw is not None:
@@ -1521,7 +1640,12 @@ def _interior(add, st: str, z_floor: float, z_next: float, meta: dict) -> None:
     if st == "basement":
         hanging = [r for r in rects if abs(r[0] - 9.05) < 0.06 and abs(r[2] - 9.25) < 0.06 and r[1] > 15.2]   # 0.20 wall between Δ1 and Δ2
         rects = [r for r in rects if r not in hanging]
-    rects = _joined_partitions(st, rects)
+    return _joined_partitions(st, _normalize_partitions(st, rects)), hanging
+
+
+def _interior(add, st: str, z_floor: float, z_next: float, meta: dict) -> None:
+    """Interior partitions of the floor plan (one element per storey) with their doors, lintels and the masonry above the doors."""
+    rects, hanging = partition_rects(st)
     doors = OPENINGS["doors"].get(st, [])
     if not rects and not doors:
         return
