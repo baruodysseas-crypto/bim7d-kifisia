@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 106
+DEMO_REV = 108
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1760,6 +1760,8 @@ def real_parts() -> list[dict]:
             drop |= ((c[:, 0] > 11.0) & (c[:, 1] > -5.4) & (c[:, 1] < 0.0)) | ((c[:, 0] > -1.5) & (c[:, 0] < 7.3) & (c[:, 1] > -1.7) & (c[:, 1] < 0.0))
         if "Grass_A" in it["material"]:                           # the Rhino grass behind the front yards: replaced by the lawns of the DXF
             drop |= (c[:, 1] > -0.1) & (c[:, 0] > -3.2) & (c[:, 0] < 23.3)
+        if any(k_ in it["material"] for k_ in ("granite", "Concrete_Flooring", "Soil", "Grass_A", "Waves", "SKU0039", "Iron_Blurry")):
+            drop |= (c[:, 0] > -3.15) & (c[:, 0] < 7.22) & (c[:, 1] > -5.70) & (c[:, 1] < -0.02) & (c[:, 2] > -1.2)   # west front: rebuilt from the image
         if "Waves" in it["material"]:                             # the basin water of the export (pieces at two shades): one water surface below
             drop |= c[:, 2] < 0.2
         if "Grass_A" in it["material"]:                           # grass patches left under the old slab, inside the fountain basin
@@ -1780,6 +1782,7 @@ def real_parts() -> list[dict]:
             pr.update(landscape="wood_cladding_m2", measure="half_area")        # timber planks of the facades: both faces of each plank in the mesh
         nm = re.sub(r"[^\w.-]+", "_", it["material"]).strip("_")[:40]
         out.append({"name": f"real {it['kind']} {it['layer']} {nm} {i}", "layer": f"land_{it['kind']}_real_{i}", "mesh": m, "props": pr})
+    out = [p for p in out if len(p["mesh"].faces)]
     return out + _vegetation(d, V, [p["mesh"] for p in out if p["layer"].startswith("land_site_real")])
 
 
@@ -1895,6 +1898,8 @@ def _vegetation(d, V, ground_meshes=()) -> list[dict]:
                 continue                                       # west yard: open lawn and tiles, the hedge stays along the street
             if 7.0 < px < 11.3 and -3.25 < py < 6.9:
                 continue                                       # entrance path: its own planters (user's image)
+            if -3.2 < px < 7.25 and -6.0 < py < 0.1:
+                continue                                       # west front: its own planting (user's image)
             if (-1.3 < px < 7.2 and -1.7 < py < 0.2) or (-1.8 < px < 7.2 and -5.0 < py < -3.0):
                 continue                                       # strip between the pool and the west yard: paved path with planting rows (user)
             zb, zt = Zb[i, j], Zt[i, j]
@@ -1928,10 +1933,12 @@ def connect_real_parts(parts: list[dict], tol: float = 0.02, snap: float = 0.40)
     whose posts and bearers are not in the export, gets steel bearers on posts standing on the balcony frames.
     Returns the added support members; the moved pieces carry the property `snapped_m`."""
     solid = [p for p in parts if not p["layer"].startswith("land_vegetation") and p["layer"] not in ("site", "excavation")]
-    boxes = [(p, p["mesh"].bounds) for p in solid]
+    boxes = [(p, p["mesh"].bounds) for p in solid if len(p["mesh"].faces)]
     added: list[dict] = []
     for p in parts:
         if not p["layer"].startswith("land_") or "_real_" not in p["layer"] or p["layer"].startswith(("land_vegetation", "land_site")):
+            continue
+        if not len(p["mesh"].faces):
             continue
         bb = p["mesh"].bounds
         cand = [(_aabb_gap(bb, ob), q) for q, ob in boxes if q is not p]
@@ -2228,30 +2235,12 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     # common paving along the west and back walls, carried straight on to the street wall (user) as one raised strip
     paving = unary_union([Polygon(q).buffer(0) for q in d["paving"]]).intersection(sbox(-10, -0.05, 40, 40))
     paving = paving.intersection(site_in).difference(foot).difference(pits)
-    west = unary_union([paving, ax1_pave, sbox(-3.00, -5.80, -1.76, -0.05), sbox(-3.00, -0.05, 0.0, 10.60), back_path]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
+    west = unary_union([paving, ax1_pave, sbox(-3.00, -0.05, 0.0, 10.60), back_path]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
     west = west.intersection(site_in).difference(foot).difference(pits)
     add("Paving west side and along the boundary", "site", _poly_plate(west, -0.05, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2,
         area_m2=round(west.area, 2), exclusive_use="ΑΧ1", owner=owner["ΑΧ1"])
-    add("Paving along the boundary, front (base)", "site", _box_mesh(-3.00, -5.80, -0.85, -1.76, -0.05, -0.05), color="#c9c7c1")
-    # strip between the pool and the west yard (user): paved path between two planting rows
-    add("Paving between pool and yard", "site", _poly_plate(sbox(-1.30, -1.05, 7.20, -0.55), -0.30, GARDEN_Z), color="#c9c7c1", tex="tile_light", tex_m=1.2)
-    add("Planting between pool and yard", "site", _poly_plate(unary_union([sbox(-1.30, -1.55, 7.20, -1.05), sbox(-1.30, -0.55, 7.20, -0.05)]), -0.30, GARDEN_Z),
-        color="#6f8f4a", tex="grass", tex_m=1.5)
     rng_b = np.random.default_rng(5)
     rows = []
-    for yy in (-1.30, -0.30):
-        for xx in np.arange(-1.0, 6.9, 0.45):
-            b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
-            rr = rng_b.uniform(0.24, 0.30)
-            b.apply_scale((rr, rr, rr * 1.25))
-            b.apply_translation((xx + rng_b.uniform(-0.05, 0.05), yy, rr * 1.1))
-            rows.append(b)
-    for yy in (-4.78, -3.20):                                # both sides of the 1.20 m path in front of the pool (user)
-        for xx in np.arange(-1.45, 7.0, 0.40):
-            b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
-            rr = rng_b.uniform(0.22, 0.27)
-            b.apply_scale((rr, rr, rr * 1.4)); b.apply_translation((xx + rng_b.uniform(-0.04, 0.04), yy, -0.58 + rr * 1.3))
-            rows.append(b)
     for xx in np.arange(11.6, 17.4, 0.45):                   # ΑΧ6: a row along the street fence, inside the yard (user)
         b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
         rr = rng_b.uniform(0.26, 0.32)
@@ -2278,11 +2267,6 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     if not base.is_empty:
         add("Paving garden (remaining)", "site", _poly_plate(base, -0.05, GARDEN_Z - 0.003), color="#c9c7c1", tex="tile_light", tex_m=1.2,
             area_m2=round(base.area, 2))
-    # path in front of the pool (user): 1.20 m wide, at the level of the entrance path and joined to it, planting beds on both sides
-    add("Planting bed in front of the pool", "site", _poly_plate(unary_union([sbox(-1.76, -5.80, 7.27, -4.35), sbox(-1.76, -3.15, 7.27, -3.02)]), -0.85, -0.60),
-        color="#6f8f4a", tex="grass", tex_m=1.5)
-    add("Path in front of the pool", "site", _poly_plate(sbox(-1.76, -4.35, 7.40, -3.15), -0.85, -0.60), color="#c9c7c1", tex="tile_light", tex_m=1.2,
-        area_m2=round(9.16 * 1.20, 2))
     # the tree the boundary path curves round (DXF), crown kept off the cantilevers of the house
     for t in d.get("trees", []):
         if t["x"] < -1.9 and 0 < t["y"] < 6:
@@ -2322,12 +2306,6 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     add("Slat fence ΑΧ1", "fence", _slat_fence((-0.03, 5.24), (-0.03, 2.95), 0.0), color="#2f3336", landscape="fence_m",
         measure="length", exclusive_use="ΑΧ1")
     fence_len += 2.29
-    # decorative fountain (not a pool, user): the stone slab at its west end stops at the water, and the black frame of the
-    # fountain closes round that end as well
-    add("Stone slab at the fountain", "site", _box_mesh(-3.00, -2.29, -0.20, -1.75, -1.54, GARDEN_Z), color="#b8b6b0", tex="tile_light", tex_m=1.2)
-    add("Fountain frame west end", "wall", _box_mesh(-1.75, -3.12, -0.60, -1.65, -1.52, 0.14), color="#2b2d30")
-    add("Fountain frame north, west part", "wall", _box_mesh(-1.75, -1.62, -0.30, -0.06, -1.52, 0.14), color="#2b2d30")
-    add("Fountain water", "site", _box_mesh(-1.65, -3.00, -0.25, 7.10, -1.62, -0.05), color="#7fb3e0")
     fence((18.20, 0.0), (18.20, 5.25), "ΑΧ6")                # ΑΧ6 along the ramp, from the planting to the house (user)
     return out, round(fence_len, 2)
 
@@ -2372,6 +2350,86 @@ def ramp_fill_parts() -> list[dict]:
     return [{"name": "Ramp fill, reinforced concrete", "layer": "land_wall_ramp_fill", "mesh": m,
              "props": {"color": "#a3a19c", "material": "Οπλισμένο σκυρόδεμα C25/30", "volume_m3": round(abs(m.volume), 2),
                        "source": "γέμισμα κάτω από τη ράμπα του υπογείου (οπλισμένο σκυρόδεμα)"}}]
+
+
+def west_front_parts() -> list[dict]:
+    """Front strip west of the entrance path, copied from the user's image: a planting bed with two trees and tall grasses along
+    the white parapet of the west yard, a 1.0 m path of large light stone slabs, a raised black-marble fountain with stone steps at
+    its west end, a wide landing at the east end that joins the entrance steps (which run on under it), and a hedge bed with a
+    small square stone planter between the fountain and the street. Purely visual (exterior)."""
+    out: list[dict] = []
+    src = "πρόσοψη αριστερά της εισόδου: αντιγραφή από την εικόνα του χρήστη (οπτικό)"
+
+    def add(name, kind, mesh, **pr):
+        out.append({"name": name, "layer": f"land_{kind}_westfront_{len(out)}", "mesh": mesh, "props": {"source": src, "landscape": "visual", **pr}})
+    stone = dict(color="#d5d7d8", tex="stone_slab", tex_m=1.2)
+    marble = dict(color="#2a2e31", tex="marble_black", tex_m=1.6)
+    zt = 0.025                                             # entrance level
+    W0, XL, XE = -3.00, 5.30, 7.27                         # west wall, start of the landing, entrance path
+    YB, YP, YF = -1.05, -2.05, -3.25                       # bed / path / fountain edges (y)
+    # white parapet of the west yard along the bed
+    add("Parapet west yard", "wall", _box_mesh(W0, -0.05, -0.30, XL, 0.15, 0.95), color="#efebe4")
+    # planting bed: soil, tall grasses, two trees at the west end
+    add("Planting bed west front", "site", _box_mesh(W0, YB, -0.30, XL, -0.05, zt - 0.03), color="#4a3a2c", tex="soil", tex_m=1.0)
+    add("Bed kerb west front", "site", _box_mesh(W0, YB - 0.06, -0.30, XL, YB, zt + 0.05), **stone)
+    rng = np.random.default_rng(31)
+    blades = []
+    for xx in np.arange(W0 + 0.2, XL - 0.15, 0.26):
+        for yy in (-0.30, -0.55, -0.80):
+            for _ in range(16):
+                h_ = rng.uniform(0.5, 0.95)
+                bl = trimesh.creation.cone(radius=0.03, height=h_, sections=4)
+                ang, tilt = rng.uniform(0, 2 * np.pi), rng.uniform(0.05, 0.35)
+                bl.apply_transform(trimesh.transformations.rotation_matrix(tilt, (np.cos(ang), np.sin(ang), 0)))
+                bl.apply_translation((xx + rng.uniform(-0.1, 0.1), yy + rng.uniform(-0.1, 0.1), zt - 0.03))
+                blades.append(bl)
+    add("Bed grasses west front", "vegetation", trimesh.util.concatenate(blades), color="#6f8f3e")
+    for k_, (tx, ty) in enumerate(((-2.30, -0.55), (-1.15, -0.60))):
+        tr = trimesh.creation.cylinder(radius=0.11, segment=[(tx, ty, zt - 0.03), (tx + 0.15 * (k_ - 0.5), ty, 4.2)], sections=10)
+        add(f"Tree trunk west front {k_ + 1}", "vegetation", tr, color="#6b5240")
+        cl = []
+        for q in range(26):
+            u, rad = rng.uniform(0, 2 * np.pi), 1.1 * np.sqrt(rng.uniform(0, 1))
+            b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+            rr = rng.uniform(0.35, 0.6)
+            b.apply_scale((rr, rr, rr * 0.7)); b.apply_translation((tx + rad * np.cos(u), ty + 0.2 + rad * np.sin(u) * 0.8, 3.9 + rng.uniform(0, 1.0)))
+            cl.append(b)
+        add(f"Tree crown west front {k_ + 1}", "vegetation", trimesh.util.concatenate(cl), color="#4f7a34", tex="foliage", tex_m=0.9)
+    # path and landing of large stone slabs
+    add("Path west front", "site", _box_mesh(W0, YP, -0.30, XL, YB - 0.06, zt), **stone)
+    add("Landing west front", "site", _box_mesh(XL, -1.85, -0.30, XE, -0.05, zt), **stone)
+    add("Path west front, joint to fountain", "site", _box_mesh(5.20, YF, -0.30, XL, YP, zt), **stone)
+    # entrance steps carried on under the landing, as far as the fountain (same steps as the entrance path)
+    z_low, n = -0.60, 4
+    rise = (zt - z_low) / n
+    for i in range(n):
+        ya, z_ = -3.25 + i * 0.35, z_low + (i + 1) * rise
+        add(f"Entrance step {i + 1} west", "site", _box_mesh(XL, ya, z_low - 0.10, XE, ya + 0.35, z_), **stone)
+        add(f"Entrance step {i + 1} west nosing", "site", _box_mesh(XL, ya - 0.004, z_ - 0.035, XE, ya + 0.05, z_ + 0.002), color="#3b3e42")
+    # raised black-marble fountain, water surface inside a 12 cm rim
+    zf = 0.45
+    rim = sbox(-1.60, YF, 5.20, YP).difference(sbox(-1.48, YF + 0.12, 5.08, YP - 0.12))
+    add("Fountain rim (black marble)", "wall", _poly_plate(rim, -0.30, zf), **marble)
+    add("Fountain water", "site", _box_mesh(-1.48, YF + 0.12, -0.30, 5.08, YP - 0.12, zf - 0.04), color="#1d2326")
+    # stone steps at the west end of the fountain, up towards the boundary wall
+    add("Fountain steps 1", "site", _box_mesh(-2.30, YF, -0.30, -1.60, YP, 0.25), **stone)
+    add("Fountain steps 2", "site", _box_mesh(W0, YF, -0.30, -2.30, YP, zf + 0.05), **stone)
+    # hedge bed between the fountain and the street, with a small square stone planter
+    add("Hedge bed west front", "site", _box_mesh(W0, -5.85, -0.80, XE, YF, zt - 0.03), color="#4a3a2c", tex="soil", tex_m=1.0)
+    hed = []
+    for xx in np.arange(W0 + 0.35, XE - 0.2, 0.42):
+        for yy in (-4.0, -4.75, -5.45):
+            b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+            rr = rng.uniform(0.32, 0.40)
+            b.apply_scale((rr, rr, rr * 1.2)); b.apply_translation((xx + rng.uniform(-0.06, 0.06), yy + rng.uniform(-0.08, 0.08), zt + rr * 0.9))
+            hed.append(b)
+    add("Hedge west front", "vegetation", trimesh.util.concatenate(hed), color="#3f6a2c", tex="foliage", tex_m=0.9)
+    pl = sbox(2.60, -3.95, 3.20, -3.35)
+    add("Square planter west front", "site", _poly_plate(pl.difference(pl.buffer(-0.05, join_style=2)), zt - 0.03, 0.55), **stone)
+    add("Square planter west front soil", "site", _poly_plate(pl.buffer(-0.05, join_style=2), zt - 0.03, 0.48), color="#4a3a2c", tex="soil", tex_m=1.0)
+    b = trimesh.creation.icosphere(subdivisions=2, radius=1.0); b.apply_scale((0.24, 0.24, 0.26)); b.apply_translation((2.9, -3.65, 0.68))
+    add("Square planter west front shrub", "vegetation", b, color="#4f7a34", tex="foliage", tex_m=0.9)
+    return out
 
 
 def entrance_path_parts() -> list[dict]:
@@ -2427,8 +2485,8 @@ def entrance_path_parts() -> list[dict]:
         b.apply_scale((rr, rr * 1.3, rr * 2.2)); b.apply_translation((10.82, yy, zs + rr * 1.9))
         bush_r.append(b)
     add("Planter right hedge", "vegetation", trimesh.util.concatenate(bush_r), color="#4a7631", tex="foliage", tex_m=0.9)
-    sl = [_box_mesh(7.23, y, z_low - 0.05, 7.27, y + 0.04, 1.80) for y in np.arange(-3.12, 5.20, 0.10)]
-    sl.append(_box_mesh(7.22, -3.15, 1.76, 7.28, 5.25, 1.80))   # black slat fence behind the left planter, from the fountain path to the building
+    sl = [_box_mesh(7.23, y, zc - 0.10, 7.27, y + 0.04, 1.80) for y in np.arange(yb0 + 0.02, 5.20, 0.10)]
+    sl.append(_box_mesh(7.22, yb0, 1.76, 7.28, 5.25, 1.80))   # black slat fence behind the left planter, from the fountain path to the building
     add("Slat fence entrance path west", "fence", trimesh.util.concatenate(sl), color="#2f3336", measure="length")
     sr = [_box_mesh(11.03, y, z_low - 0.05, 11.07, y + 0.04, 1.80) for y in np.arange(-3.12, 5.20, 0.10)]
     sr.append(_box_mesh(11.02, -3.15, 1.76, 11.08, 5.25, 1.80))   # the same fence behind the right planter, towards the east yard
@@ -2453,6 +2511,7 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
         ax_parts, ax_fence = exclusive_use_parts()             # ground-level layout and borders of the exclusive uses (their DXF)
         parts += ax_parts
         parts += site_surround_parts(parts)                    # lawn at street level round the plot, soil fill below it (user)
+        parts += west_front_parts()                            # front strip west of the entrance, as in the user's image
         parts += entrance_path_parts()                         # path to the main entrance, as in the user's image
         parts += ramp_fill_parts()                             # the ramp to the basement sits on solid reinforced concrete (user)
         land_q["fence_m"] = round(land_q.get("fence_m", 0.0) + ax_fence, 3)
