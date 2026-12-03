@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Body, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -759,6 +759,16 @@ def make_report(pid: str, body: dict[str, Any] = Body(default={})) -> Response:
 
 
 # ---------------------------------------------------------------- static
+@app.middleware("http")
+async def _revalidate_static(request: Request, call_next):
+    """The app's own scripts and styles are always revalidated (ETag), so a new version shows on a plain reload and the browser
+    never keeps running an old module next to new ones."""
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 if (WEB / "vendor").exists():
     app.mount("/vendor", StaticFiles(directory=WEB / "vendor"), name="vendor")
 app.mount("/static", StaticFiles(directory=WEB), name="static")
