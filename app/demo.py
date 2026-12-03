@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 117
+DEMO_REV = 118
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2572,20 +2572,32 @@ def entrance_path_parts() -> list[dict]:
     return out
 
 
+def _plan_section(mesh: trimesh.Trimesh, z: float):
+    """Plan section of a solid at height z (shapely), or None."""
+    try:
+        sec = mesh.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
+        if sec is None:
+            return None
+        p2 = sec.to_2D(to_2D=np.eye(4))
+        p2 = p2[0] if isinstance(p2, tuple) else p2
+        u = unary_union(list(p2.polygons_full))
+        return u if not u.is_empty and u.area > 1e-5 else None
+    except Exception:
+        return None
+
+
 def _seal_wall_slivers(parts: list[dict], gap: float = 0.06) -> None:
-    """Small gaps (up to 2 x `gap`, i.e. 12 cm) left between a partition and what it meets – another partition, a column, an
-    external wall, a door frame, the masonry and lintel over a door, a beam, the lift shaft – are filled with masonry (user: all
-    walls must join, checked visually). Plan sections are taken at several heights (beside the doors, over the door heads, under
-    the soffit); each gap is filled over the full height where it is open, between the elements under and over it. Openings
-    (doors, windows, passages) are far wider and are not touched."""
+    """Small gaps (up to 2 x `gap`, i.e. 12 cm) left between a masonry wall (partition or external wall) and what it meets –
+    another wall, a column or RC wall (its real section, L / T / Π included), a door frame, the masonry and lintel over a door, a
+    beam, the lift shaft – are filled with masonry (user: all walls must join, checked visually). Plan sections are taken at several
+    heights (beside the doors, over the door heads, under the beams and the soffit); each gap is filled over the full height where it
+    is open, between the elements under and over it, and joins the wall it closes. Openings (doors, windows, passages) are far
+    wider and are not touched."""
     from shapely.geometry import box as _b
     solid_layers = ("intwall_", "wall_", "retwall_", "column_", "door_", "window_", "stair_", "lintel_", "beam_", "slab_")
-    for si, st in enumerate(STOREY_ORDER):
+    for st in STOREY_ORDER:
         z_floor = LEVELS[st]
-        iw = next((p_ for p_ in parts if p_["name"] == f"Internal walls {st}"), None)
-        if iw is None:
-            continue
-        boxes, inner = [], []                                  # (plan rect, z0, z1)
+        items = []                                            # (part, plan geometry, z0, z1, mesh component)
         for p_ in parts:
             lay = p_["layer"]
             if not (any(lay == f"{k_}{st}" for k_ in solid_layers) or p_["name"] == f"Lift shaft front wall {st}"):
@@ -2595,41 +2607,44 @@ def _seal_wall_slivers(parts: list[dict], gap: float = 0.06) -> None:
                 r = _b(b[0][0], b[0][1], b[1][0], b[1][1])
                 if r.area < 1e-6:
                     continue
-                boxes.append((r, b[0][2], b[1][2]))
-                if p_ is iw:
-                    inner.append((r, b[0][2], b[1][2]))
-        if not inner:
+                items.append([p_, r, b[0][2], b[1][2], c if lay.startswith("column_") else None])
+        masonry = [it for it in items if it[0]["layer"] in (f"intwall_{st}", f"wall_{st}", f"retwall_{st}")]
+        if not masonry:
             continue
-        add_, done = [], []
+        added: dict[int, list] = {}
         for h in (0.15, 0.60, 1.20, 2.20, 2.40, 2.60, 2.75):
             z = z_floor + h
-            here = [r for r, a_, b_ in boxes if a_ <= z <= b_] + done
-            inn = [(r, b_) for r, a_, b_ in inner if a_ <= z <= b_]
-            if not inn:
+            here = []
+            for it in items:
+                if it[2] <= z <= it[3]:
+                    g = _plan_section(it[4], z) if it[4] is not None else None
+                    here.append(g if g is not None else it[1])
+            mas = [it for it in masonry if it[2] <= z <= it[3]]
+            if not mas:
                 continue
             allu = unary_union(here)
             slivers = allu.buffer(gap, join_style=2, cap_style=3).buffer(-gap, join_style=2, cap_style=3).difference(allu)
-            inner_u = unary_union([r for r, _ in inn])
             for g in getattr(slivers, "geoms", [slivers]):
-                if g.is_empty or g.geom_type != "Polygon" or g.area < 2e-4 or g.distance(inner_u) > 0.005:
+                if g.is_empty or g.geom_type != "Polygon" or g.area < 2e-4:
                     continue
-                top = min((t for r, t in inn if r.distance(g) < 0.005), default=None)
-                if top is None:
+                near = [it for it in mas if it[1].distance(g) < 0.005]
+                if not near:
                     continue
+                host = next((it for it in near if it[0]["layer"] == f"intwall_{st}"), near[0])
+                top = min(it[3] for it in near)
                 for rc in _rects_of(g):
                     if (rc[2] - rc[0]) < 0.004 or (rc[3] - rc[1]) < 0.004:
                         continue
                     q = _b(*rc).buffer(-0.001, join_style=2)
-                    # open height: between the highest element under the probe and the lowest one over it
-                    z0 = max([z_floor] + [b_ for r, a_, b_ in boxes if b_ <= z and r.intersects(q)])
-                    z1 = min([top] + [a_ for r, a_, b_ in boxes if a_ >= z and r.intersects(q)])
+                    z0 = max([z_floor] + [it[3] for it in items if it[3] <= z and it[1].intersects(q)])
+                    z1 = min([top] + [it[2] for it in items if it[2] >= z and it[1].intersects(q)])
                     if z1 - z0 > 0.02:
-                        add_.append(_box_mesh(rc[0], rc[1], z0, rc[2], rc[3], z1))
-                        boxes.append((_b(*rc), z0, z1))
-                        done.append(_b(*rc))
-        if add_:
-            iw["mesh"] = trimesh.util.concatenate([iw["mesh"]] + add_)
-            iw["props"]["sealed_gaps"] = len(add_)
+                        added.setdefault(id(host[0]), [host[0]]).append(_box_mesh(rc[0], rc[1], z0, rc[2], rc[3], z1))
+                        items.append([host[0], _b(*rc), z0, z1, None])
+        for v in added.values():
+            p_, ms = v[0], v[1:]
+            p_["mesh"] = trimesh.util.concatenate([p_["mesh"]] + ms)
+            p_["props"]["sealed_gaps"] = p_["props"].get("sealed_gaps", 0) + len(ms)
 
 
 def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dict[str, trimesh.Trimesh]]:
