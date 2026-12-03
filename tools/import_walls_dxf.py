@@ -2,8 +2,9 @@
 
 The drawing holds the five plans side by side, from left to right: basement, ground, first, second, attic. Layers read:
   0                   masonry (white): every wall as two parallel lines;
-  ΠΡΟΤΕΙΝΟΜΕΝΟΣ ΦΟ    columns and RC walls (used only to place each plan: the Π-shaped lift wall K15, 1.90 x 1.95 m, whose
-                      lower-left corner is at (9.40, 11.15) in the model);
+  ΠΡΟΤΕΙΝΟΜΕΝΟΣ ΦΟ    columns and RC walls: they place each plan (the Π-shaped lift wall K15, 1.90 x 1.95 m, whose lower-left
+                      corner is at (9.40, 11.15) in the model) and they are kept as "columns" of the storey: the model takes the
+                      outline of its columns / RC walls from here (user: the drawing is the reference, so the walls close on them);
   ΘΕΡΜΟΠΡΟΣΟΨΗ        external insulation (not read here; the model builds its own).
 Openings (doors, windows) are not taken from this drawing. Every coordinate is first squared to the 5 cm grid of the plan
 (measured from the lift corner): all dimensions of the building are multiples of 5 cm, so the few mm of drawing error (and
@@ -77,6 +78,8 @@ def main(path: str) -> None:
                 continue
             walls.append([round(v, 3) for v in (x0, y0, x1, y1)])
         data["storeys"].setdefault(st, {})["walls"] = sorted(walls)
+        data["storeys"][st]["columns"] = [[[round(x, 3), round(y, 3)] for x, y in c.exterior.coords[:-1]]
+                                          for c in cols if c.geom_type == "Polygon" and c.area > 1e-3]
         data["storeys"][st]["offset"] = [round(X0, 4), round(Y0, 4)]
         counts[st] = len(walls)
     data["source"] = (f"{Path(path).name} – καθαρό σχέδιο τοιχοποιίας του χρήστη (layer 0, κάνναβος 5 cm, θέση από το φρεάτιο "

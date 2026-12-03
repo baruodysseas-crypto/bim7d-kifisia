@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 128
+DEMO_REV = 131
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1033,8 +1033,44 @@ def _frame() -> dict[str, Any] | None:
     """Skeleton read from the formwork drawings (app/data/frame_kifisia.json), if present."""
     if "f" not in _FRAME_CACHE:
         p = DATA / "frame_kifisia.json"
-        _FRAME_CACHE["f"] = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+        fr = json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+        if fr:
+            _columns_from_walls_dxf(fr)
+        _FRAME_CACHE["f"] = fr
     return _FRAME_CACHE["f"]
+
+
+def _columns_from_walls_dxf(fr: dict) -> None:
+    """Outline of the columns / RC walls from the walls drawing of the user (plan_walls.json "columns", toixopoiia.dxf): that
+    drawing is the reference (user), so the masonry closes exactly on the frame. Each column of the formwork drawings keeps its
+    id, reinforcement and beams, with the outline of the drawing that covers it; one outline covering two pieces of the formwork
+    drawings goes to the first, the other is dropped; an outline of the drawing with no column under it is added."""
+    pw = DATA / "plan_walls.json"
+    if not pw.exists():
+        return
+    st_d = json.loads(pw.read_text(encoding="utf-8")).get("storeys", {})
+    for st, lvl in fr.get("levels", {}).items():
+        dx = [Polygon(c).buffer(0) for c in st_d.get(st, {}).get("columns", [])]
+        dx = [g for g in dx if g.geom_type == "Polygon" and g.area > 1e-3]
+        if not dx:
+            continue
+        used, keep = set(), []
+        for c in lvl["columns"]:
+            P = _clean_poly(c["poly"])
+            hit = max(range(len(dx)), key=lambda i: dx[i].intersection(P).area)
+            ov = dx[hit].intersection(P).area
+            if ov < 0.3 * P.area:
+                keep.append(c)                                     # not in the drawing (e.g. a column outside the plans): as it was
+                continue
+            if hit in used:
+                continue                                           # second formwork piece of one drawn outline
+            used.add(hit)
+            keep.append(dict(c, poly=[list(v) for v in dx[hit].exterior.coords[:-1]], outline="toixopoiia.dxf"))
+        for i, g in enumerate(dx):
+            if i not in used and not any(_clean_poly(c["poly"]).intersection(g).area > 0.3 * g.area for c in keep):
+                keep.append({"id": f"T{i + 1}", "poly": [list(v) for v in g.exterior.coords[:-1]], "outline": "toixopoiia.dxf",
+                             "section": "τοιχείο (σχέδιο τοιχοποιίας)"})
+        lvl["columns"] = keep
 
 
 def _clean_poly(coords) -> Polygon:
@@ -1809,15 +1845,72 @@ def skeleton_parts(elements: list[dict], meshes: dict[str, trimesh.Trimesh]) -> 
     rh_cols_attic = []
     SID = {d_["key"]: d_["id"] for d_ in storeys_def()}
     attic = SID["attic"]
-    for k, it in enumerate(json.loads(str(d["index"]))):
+    # the walls drawing of the user is the reference for the outline of columns / RC walls (user): the Rhino members keep their look,
+    # but a Rhino column or RC wall is cut to the drawn outline it stands on, the parts of a drawn outline Rhino does not cover are
+    # added, and a beam off its columns by a few cm is set on their line
+    pwj = json.loads((DATA / "plan_walls.json").read_text(encoding="utf-8")).get("storeys", {}) if (DATA / "plan_walls.json").exists() else {}
+    dxf = {k_: [Polygon(c).buffer(0) for c in v_.get("columns", [])] for k_, v_ in pwj.items()}
+    items = json.loads(str(d["index"]))
+    zr: dict[str, list] = {}
+    for it in items:
+        if it["kind"] in ("column", "wall"):
+            b = np.array(it["bounds"])
+            zr.setdefault(it["storey"], []).append((b[0][2], b[1][2]))
+    rh_sec: dict = {}
+    for k, it in enumerate(items):
         sid = f"SK{k + 1:04d}"
         m = trimesh.Trimesh(V[it["v0"]:it["v0"] + it["nv"]], F[it["f0"]:it["f0"] + it["nf"]] - it["v0"], process=False)
+        b = np.array(it["bounds"])
+        if it["kind"] == "beam" and b[1][2] - b[0][2] < 0.3:
+            it = dict(it, kind="slab", name=it["name"].replace("Beam", "Slab"))   # a 20 cm plate (cantilever balcony slab), not a beam
+        ds = dxf.get(it["storey"], [])
+        if it["kind"] in ("column", "wall") and ds:
+            rect = sbox(b[0][0], b[0][1], b[1][0], b[1][1])
+            hit = [gi for gi, g in enumerate(ds) if g.intersection(rect).area > 0.3 * min(rect.area, g.area)]
+            if hit:                                                # replaced by the drawn outline (built below, same height)
+                for gi in hit:
+                    rh_sec.setdefault((it["storey"], gi), []).append((b[0][2], b[1][2]))
+                continue
+        if it["kind"] == "beam" and ds:
+            # a beam whose width sits up to 3 cm off the column it bears on is moved onto the column line
+            h = (b[1][0] - b[0][0]) >= (b[1][1] - b[0][1])
+            lo, hi = (b[0][1], b[1][1]) if h else (b[0][0], b[1][0])
+            for g in ds:
+                gb = g.bounds
+                ends = (sbox(b[0][0] - 0.05, b[0][1], b[0][0] + 0.05, b[1][1]), sbox(b[1][0] - 0.05, b[0][1], b[1][0] + 0.05, b[1][1])) if h else \
+                        (sbox(b[0][0], b[0][1] - 0.05, b[1][0], b[0][1] + 0.05), sbox(b[0][0], b[1][1] - 0.05, b[1][0], b[1][1] + 0.05))
+                if not any(e_.intersection(g).area > 0.3 * e_.area for e_ in ends):
+                    continue
+                c0, c1 = (gb[1], gb[3]) if h else (gb[0], gb[2])
+                sh = (c0 - lo) if 0 < c0 - lo <= 0.03 else ((c1 - hi) if -0.03 <= c1 - hi < 0 else 0.0)
+                if sh:
+                    m = m.copy()
+                    m.apply_translation((0, sh, 0) if h else (sh, 0, 0))
+                break
         if it["kind"] == "column" and it["storey"] == "attic":
             b = np.array(it["bounds"])
             rh_cols_attic.append((sid, (b[0][:2] + b[1][:2]) / 2))
         out.append({"id": sid, "name": it["name"], "kind": it["kind"], "storey": SID[it["storey"]], "material": "concrete",
                     "volume_m3": it["volume_m3"], "source": "Rhino σκελετός"})
         sk[sid] = m
+    # the drawn columns / RC walls, as prisms over the height of the Rhino members they replace (or of the storey's Rhino columns)
+    for st_k, ds in dxf.items():
+        if st_k not in zr or st_k not in SID:
+            continue
+        z0m, z1m = float(np.median([a_ for a_, _ in zr[st_k]])), float(np.median([b_ for _, b_ in zr[st_k]]))
+        for gi, g in enumerate(ds):
+            if g.is_empty or g.geom_type != "Polygon" or g.area < 0.005:
+                continue
+            zz = rh_sec.get((st_k, gi))
+            z0_, z1_ = (min(a_ for a_, _ in zz), max(b_ for _, b_ in zz)) if zz else (z0m, z1m)
+            gb = g.bounds
+            kind = "column" if max(gb[2] - gb[0], gb[3] - gb[1]) < 1.3 and min(gb[2] - gb[0], gb[3] - gb[1]) < 0.7 and g.area < 0.6 else "wall"
+            sid = f"SKD-{st_k}-{gi + 1}"
+            out.append({"id": sid, "name": f"{'Column' if kind == 'column' else 'RC wall'} {st_k} D{gi + 1}", "kind": kind, "storey": SID[st_k],
+                        "material": "concrete", "volume_m3": round(g.area * (z1_ - z0_), 3), "source": "σχέδιο τοιχοποιίας (περίγραμμα) · ύψος από το Rhino"})
+            sk[sid] = _slab_mesh(g, z0_, z1_)
+            if st_k == "attic" and kind == "column":
+                rh_cols_attic.append((sid, np.array(g.centroid.coords[0])))
     structural = ("footing", "column", "beam", "slab", "roof", "stair", "wall")
     ours_attic_cols = []
     for e in elements:
