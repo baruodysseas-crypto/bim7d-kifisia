@@ -16,7 +16,7 @@ import trimesh
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import demo  # noqa: E402
 
-INTENDED = ("Concrete_Flooring", "granite", "Cour anglaise coping", "Fountain water", "Fountain frame", "Entrance step", "Planter ", "Planting bed in front of the pool")
+INTENDED = ("Concrete_Flooring", "granite", "Cour anglaise coping", "Fountain water", "Fountain frame", "Entrance step", "Planter ", "Planting bed in front of the pool", "Step pool path", "Soil bed west corner")
 
 
 def run(verbose: bool = False) -> int:

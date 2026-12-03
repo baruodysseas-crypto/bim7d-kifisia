@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 106
+DEMO_REV = 110
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2230,9 +2230,16 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     paving = paving.intersection(site_in).difference(foot).difference(pits)
     west = unary_union([paving, ax1_pave, sbox(-3.00, -5.80, -1.76, -0.05), sbox(-3.00, -0.05, 0.0, 10.60), back_path]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
     west = west.intersection(site_in).difference(foot).difference(pits)
+    west_soil = sbox(-3.00, -5.80, -1.76, -4.35)                   # corner left of the end of the pool path: soil, not paving (user)
+    west = west.difference(west_soil)
     add("Paving west side and along the boundary", "site", _poly_plate(west, -0.05, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2,
         area_m2=round(west.area, 2), exclusive_use="ΑΧ1", owner=owner["ΑΧ1"])
     add("Paving along the boundary, front (base)", "site", _box_mesh(-3.00, -5.80, -0.85, -1.76, -0.05, -0.05), color="#c9c7c1")
+    add("Soil bed west corner", "site", _poly_plate(west_soil, -0.05, -0.01), color="#6e5640", tex="soil", tex_m=1.5)
+    # steps at the end of the path in front of the pool (user): 4 risers of 15.5 cm, treads 30 cm, up to the boundary paving
+    for i_, zt_ in enumerate((0.02 - 0.155, 0.02 - 0.31, 0.02 - 0.465)):
+        add(f"Step pool path {i_ + 1}", "site", _box_mesh(-1.76 + 0.30 * i_, -4.35, -0.85, -1.46 + 0.30 * i_, -3.15, zt_),
+            color="#c9c7c1", tex="tile_light", tex_m=1.2)
     # strip between the pool and the west yard (user): paved path between two planting rows
     add("Paving between pool and yard", "site", _poly_plate(sbox(-1.30, -1.05, 7.20, -0.55), -0.30, GARDEN_Z), color="#c9c7c1", tex="tile_light", tex_m=1.2)
     add("Planting between pool and yard", "site", _poly_plate(unary_union([sbox(-1.30, -1.55, 7.20, -1.05), sbox(-1.30, -0.55, 7.20, -0.05)]), -0.30, GARDEN_Z),
