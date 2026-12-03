@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 134
+DEMO_REV = 135
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1083,6 +1083,23 @@ def _columns_from_walls_dxf(fr: dict) -> None:
             if 1e-4 < abs(sh) <= 0.025:
                 bm["a"] = [ax_, ay_ + sh] if hor else [ax_ + sh, ay_]
                 bm["b"] = [bx_, by_ + sh] if hor else [bx_ + sh, by_]
+        # a beam end that bears on nothing (no column, RC wall or beam within 5 cm) is carried along its axis to the next column /
+        # RC wall of the drawing, up to 1 m away, 10 cm into it (user: the drawing is the reference)
+        cu_ = unary_union([_clean_poly(c["poly"]) for c in lvl["columns"]])
+        for bm in lvl.get("beams", []):
+            others = unary_union([cu_] + [LineString([o["a"], o["b"]]).buffer(o["b_cm"] / 200, cap_style=2)
+                                          for o in lvl["beams"] if o is not bm])
+            for k_e, k_o in (("a", "b"), ("b", "a")):
+                e_, o_ = np.array(bm[k_e], float), np.array(bm[k_o], float)
+                if others.distance(Point(*e_)) <= 0.05:
+                    continue
+                u = (e_ - o_) / max(np.linalg.norm(e_ - o_), 1e-9)
+                for t in np.arange(0.01, 1.0, 0.01):
+                    q = e_ + u * t
+                    if cu_.contains(Point(*q)):
+                        bm[k_e] = [round(float(v), 4) for v in (q + u * 0.10)]
+                        bm.setdefault("note", "προέκταση ως το τοιχείο / υποστύλωμα του σχεδίου")
+                        break
 
 
 def _clean_poly(coords) -> Polygon:
