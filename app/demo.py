@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 113
+DEMO_REV = 114
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -532,6 +532,18 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         ze = zp - 0.10
         slope = math.hypot(half, z_r - ze)
         add("Roof flat slab attic", "slab_attic", _box_mesh(xi0, y0 + 0.30, zp - 0.35, xi1, y1 - 0.30, zp - 0.15), color="#efebe4")
+        # ring beams of the roof (user: the roofs must bear on the frame, not on the masonry): 25/30 under the flat roof slab along
+        # the four sides of the attic box, inside the wall thickness, from column to column; a side already carried by a frame beam
+        # at that level is not doubled
+        zb0, zb1 = zp - 0.65, zp - 0.35
+        att_beams = [p_["mesh"].bounds for p_ in parts if p_["layer"] == "beam_attic" and p_["mesh"].bounds[1][2] > zb0 + 0.05]
+        for nm_, (bx0, by0, bx1, by1) in (("front", (x0, y0, x1, y0 + 0.25)), ("back", (x0, y1 - 0.25, x1, y1)),
+                                          ("west", (x0, y0, x0 + 0.25, y1)), ("east", (x1 - 0.25, y0, x1, y1))):
+            if any(max(min(b_[1][0], bx1) - max(b_[0][0], bx0), 0) > 0.1 and max(min(b_[1][1], by1) - max(b_[0][1], by0), 0) > 0.1 and
+                   max(min(b_[1][0], bx1) - max(b_[0][0], bx0), min(b_[1][1], by1) - max(b_[0][1], by0)) > 1.0 for b_ in att_beams):
+                continue
+            add(f"Roof ring beam attic {nm_} {'west' if xm < W / 2 else 'east'}", "beam_attic", _box_mesh(bx0, by0, zb0, bx1, by1, zb1), color="#efebe4",
+                source="συμπλήρωση σκελετού (στήριξη στέγης)")
         roof = _prism([(xi0, ze), (xi1, ze), (xm, z_r)], y0 + 1.20, y1)
         vol = float(_prism([(xi0, ze), (xi1, ze), (xm, z_r), (xm, z_r - T_ROOF), (xi0, ze - T_ROOF)], y0 + 1.20, y1).volume) if False else 2 * T_ROOF * slope * (y1 - y0 - 1.20)
         add("Roof slab pitched", "roof", roof, color="#7c7f83", tex="shingles", tex_m=1.0,
@@ -1761,6 +1773,8 @@ def skeleton_parts(elements: list[dict], meshes: dict[str, trimesh.Trimesh]) -> 
             dz = -0.05
         elif kind == "stair" or nm.startswith("Cour anglaise"):
             dz = 0.0
+        elif nm.startswith("Roof slab pitched"):
+            dz = -0.20                                         # its eaves rest on the flat roof slab (5 cm gap in the model)
         elif kind == "roof" or (st == attic and not nm.startswith("Floor slab attic")):
             dz = -0.15
         if dz is None:
