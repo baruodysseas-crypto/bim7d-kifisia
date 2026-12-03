@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 127
+DEMO_REV = 128
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1529,7 +1529,7 @@ def _interior(add, st: str, z_floor: float, z_next: float, meta: dict) -> None:
     boxes, face, length, vol_t = [], 0.0, 0.0, []
 
     def top_at(x0, x1, y):
-        return min(top_flat, min(_roof_under(x0 + 0.05, y), _roof_under(x1 - 0.05, y)) - 0.02) if st == "attic" else top_flat
+        return min(top_flat, _roof_under(x0 + 0.05, y), _roof_under(x1 - 0.05, y)) if st == "attic" else top_flat   # up to the soffit
 
     for (x0, y0, x1, y1) in rects:
         zt = top_at(x0, x1, (y0 + y1) / 2)
@@ -2726,7 +2726,7 @@ def _seal_wall_slivers(parts: list[dict], gap: float = 0.06) -> None:
                 if not near:
                     continue
                 host = next((it for it in near if it[0]["layer"] == f"intwall_{st}"), near[0])
-                top = min(it[3] for it in near)
+                top = max(it[3] for it in near)        # up to the soffit; an element above (beam, stair) stops it lower
                 for rc in _rects_of(g):
                     if (rc[2] - rc[0]) < 0.004 or (rc[3] - rc[1]) < 0.004:
                         continue
