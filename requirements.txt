@@ -9,6 +9,7 @@ networkx>=3.0
 lxml>=5.0
 pillow>=10.0
 trimesh>=4.0
+rtree>=1.0          # needed by trimesh plan sections: walls cut at the columns, gaps between walls closed
 ezdxf>=1.1
 pymupdf>=1.24
 reportlab>=4.0
