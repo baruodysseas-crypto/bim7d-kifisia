@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 131
+DEMO_REV = 134
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1071,6 +1071,18 @@ def _columns_from_walls_dxf(fr: dict) -> None:
                 keep.append({"id": f"T{i + 1}", "poly": [list(v) for v in g.exterior.coords[:-1]], "outline": "toixopoiia.dxf",
                              "section": "τοιχείο (σχέδιο τοιχοποιίας)"})
         lvl["columns"] = keep
+        # beams on the same 5 cm grid as the drawing (the formwork drawings place them a few mm off): each beam is moved across
+        # its axis so that its side faces fall on the grid, i.e. flush with the walls and the faces of the columns it meets
+        for bm in lvl.get("beams", []):
+            (ax_, ay_), (bx_, by_) = bm["a"], bm["b"]
+            w_ = bm["b_cm"] / 100
+            hor = abs(ay_ - by_) <= abs(ax_ - bx_)
+            c_ = (ay_ + by_) / 2 if hor else (ax_ + bx_) / 2
+            f0 = c_ - w_ / 2
+            sh = round(round(f0 / 0.05) * 0.05 - f0, 4)
+            if 1e-4 < abs(sh) <= 0.025:
+                bm["a"] = [ax_, ay_ + sh] if hor else [ax_ + sh, ay_]
+                bm["b"] = [bx_, by_ + sh] if hor else [bx_ + sh, by_]
 
 
 def _clean_poly(coords) -> Polygon:
@@ -1887,6 +1899,15 @@ def skeleton_parts(elements: list[dict], meshes: dict[str, trimesh.Trimesh]) -> 
                     m = m.copy()
                     m.apply_translation((0, sh, 0) if h else (sh, 0, 0))
                 break
+            bb = m.bounds                                          # both side faces on the 5 cm grid of the drawing
+            ax_i = 1 if h else 0
+            f0, f1 = bb[0][ax_i], bb[1][ax_i]
+            t0, t1 = round(f0 / 0.05) * 0.05, round(f1 / 0.05) * 0.05
+            if t1 > t0 and max(abs(t0 - f0), abs(t1 - f1)) <= 0.025 and (abs(t0 - f0) > 1e-4 or abs(t1 - f1) > 1e-4):
+                m = m.copy()
+                v_ = m.vertices.copy()
+                v_[:, ax_i] = t0 + (v_[:, ax_i] - f0) * (t1 - t0) / (f1 - f0)
+                m.vertices = v_
         if it["kind"] == "column" and it["storey"] == "attic":
             b = np.array(it["bounds"])
             rh_cols_attic.append((sid, (b[0][:2] + b[1][:2]) / 2))
