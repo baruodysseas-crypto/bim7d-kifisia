@@ -84,6 +84,10 @@ def glb_path(pid: str) -> Path:
     return project_dir(pid) / "model.glb"
 
 
+def skeleton_glb_path(pid: str) -> Path:
+    return project_dir(pid) / "skeleton.glb"
+
+
 def parts_path(pid: str) -> Path:
     return project_dir(pid) / "parts.pkl"
 
@@ -132,7 +136,7 @@ def ensure_demo() -> None:
             rev = int(load(pid).get("meta", {}).get("demo_rev", 1))
         except Exception:
             rev = 1
-        if rev >= demo.DEMO_REV:
+        if rev == demo.DEMO_REV:                       # any other revision (newer or older, e.g. after a revert) is rebuilt
             return
         try:
             keep_live = load(pid).get("live")          # fetched site data (cadastre, earthquakes, climate) survive a model rebuild
@@ -151,3 +155,7 @@ def ensure_demo() -> None:
         project["live"] = keep_live
     save(project)
     ingest.export_glb(project["elements"], meshes, glb_path(pid))
+    sk_items, sk_meshes = demo.skeleton_parts(project["elements"], meshes)
+    if sk_items:
+        ingest.export_glb(sk_items, sk_meshes, skeleton_glb_path(pid))
+        (project_dir(pid) / "skeleton.json").write_text(json.dumps(sk_items, ensure_ascii=False), encoding="utf-8")

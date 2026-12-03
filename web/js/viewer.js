@@ -16,6 +16,13 @@ export const KIND_COLORS = { footing: "#8d8d8d", slab: "#b9b9b9", column: "#9a9a
 const DEPTH_PRI = { window: 0, door: 0, railing: 0.5, furniture: 0.5, pergola: 0.8, fence: 0.8, roof: 1, wall: 1.4, stair: 1.6, beam: 2.4, column: 2.6, slab: 2.8, footing: 3.2, site: 3.6, vegetation: 0.5, other: 2 };
 const GLASS_OPACITY = 0.38;
 export const isGlass = (e) => !!e && (e.kind === "window" || (e.kind === "railing" && /glass|γυάλ/i.test(e.name || "")));
+// surroundings (ground, planting, fences, the Rhino site): always drawn as in the materials view, whatever the mode
+export const isLandscape = (e) => !e || ["site", "vegetation", "fence", "excavation", "other"].includes(e.kind) || /^land_/.test(e.layer || "");
+// the load-bearing frame: reinforced concrete footings, columns, beams, slabs, roofs, stairs and RC walls; no masonry, no lintels
+const SKEL_KINDS = ["footing", "column", "beam", "slab", "roof", "stair", "wall"];
+export const isStructural = (e) => !!e && !isLandscape(e) && SKEL_KINDS.includes(e.kind) && (e.material === "concrete" || /^RC wall/.test(e.name || ""))
+  && !/^(Lintel|Frame band)/.test(e.name || "");
+export const SKEL_COLORS = { footing: "#8f8c86", column: "#a3a19b", beam: "#b0aea8", wall: "#a9a6a0", slab: "#c2c0ba", roof: "#c2c0ba", stair: "#bab7b0" };
 const STOREY_PAL = ["#6250d6", "#2a78d6", "#1baf7a", "#eda100", "#eb6834", "#e87ba4", "#008300", "#e34948"];
 const RAMP = ["#2e9e44", "#f2c200", "#e8742a", "#c8281e", "#5b0e0e"].map((c) => new THREE.Color(c));
 
@@ -150,6 +157,7 @@ export class Viewer {
     if (this.nightLights) { this.scene.remove(this.nightLights); this.nightLights = null; }
     if (this.root) { this.scene.remove(this.root); this.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
     const gltf = await new GLTFLoader().loadAsync(url);
+    if (this.skelRoot) { this.scene.remove(this.skelRoot); this.skelRoot.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.skelRoot = null; this.skelMeshes = []; }
     this.root = gltf.scene; this.scene.add(this.root);
     this.meshes = []; this.byId = new Map();
     let n0 = 0;
@@ -201,6 +209,27 @@ export class Viewer {
     if (this.night) this.setNight(true);
     return { min: box.min.y, max: box.max.y };
   }
+
+  // the frame model of the "Σκελετός" view (Rhino frame + foundation, stairs and attic of the model): a second scene, loaded once
+  async loadSkeleton(url, info) {
+    const gltf = await new GLTFLoader().loadAsync(url);
+    if (this.skelRoot) { this.scene.remove(this.skelRoot); this.skelRoot.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    this.skelRoot = gltf.scene; this.skelRoot.visible = false; this.scene.add(this.skelRoot);
+    this.skelEl = Object.fromEntries(info.map((e) => [e.id, e])); this.skelMeshes = [];
+    this.skelRoot.traverse((o) => {
+      if (!o.isMesh) return;
+      let n = o, id = null;
+      while (n && !id) { if (this.skelEl[n.name]) id = n.name; n = n.parent; }
+      o.userData.eid = id;
+      const k = id ? this.skelEl[id].kind : "beam";
+      o.material = new THREE.MeshStandardMaterial({ color: SKEL_COLORS[k] || "#b0aea8", roughness: 0.9, metalness: 0.0, flatShading: true, side: THREE.DoubleSide,
+        clippingPlanes: [this.clip], polygonOffset: true, polygonOffsetFactor: DEPTH_PRI[k] ?? 2, polygonOffsetUnits: (DEPTH_PRI[k] ?? 2) * 2 });
+      o.castShadow = true; o.receiveShadow = true;
+      this.skelMeshes.push(o);
+    });
+  }
+  get skeletonOn() { return this.mode === "skeleton" && !!this.skelRoot; }
+  _activeMeshes() { return this.skeletonOn ? this.skelMeshes : this.meshes; }
 
   // real materials of the Rhino model (wood, tiles, plaster): world-space box mapping, so a texture keeps its real size (tex_m metres
   // per repeat) on every face whatever the element's shape
@@ -303,42 +332,60 @@ export class Viewer {
     this.nightLights = g; this.scene.add(g);
   }
   setClip(y) { this.clip.constant = y === null ? 1e4 : y; }
-  setStorey(id) { for (const m of this.meshes) { const e = this.elMap[m.userData.eid]; m.visible = !id || (e && e.storey === id); } }
+  setStorey(id) { this.storeyId = id || null; this._vis(); }
+  _vis() {
+    const id = this.storeyId, skel = this.mode === "skeleton";
+    if (this.root) this.root.visible = !this.skeletonOn;
+    if (this.skelRoot) {
+      this.skelRoot.visible = this.skeletonOn;
+      for (const m of this.skelMeshes) { const e = this.skelEl[m.userData.eid]; m.visible = !id || (e && e.storey === id); }
+    }
+    for (const m of this.meshes) { const e = this.elMap[m.userData.eid]; m.visible = (!id || (e && e.storey === id)) && (!skel || isStructural(e)); }
+  }
   _base(m) { const id = m.userData.eid, e = this.elMap[id] || { kind: "other" }; return e; }
+  // every mode starts from the materials view (colours and textures of the real model); the modes only recolour the building
+  // elements they are about, so the 3D looks the same in all of them
   setMode(mode, data) {
     this.mode = mode; this.data = data || null;
     const idx = Object.fromEntries(this.storeys.map((s, i) => [s.id, i]));
     for (const m of this.meshes) {
-      const e = this._base(m), mat = m.material;
+      const e = this._base(m), mat = m.material, land = isLandscape(this.elMap[m.userData.eid]);
       const glass = isGlass(e);
       mat.opacity = glass ? GLASS_OPACITY : 1; mat.transparent = glass; mat.depthWrite = !glass; mat.emissive?.set(0x000000);
-      let col = KIND_COLORS[e.kind] || "#c0c0c0";
-      if (mode === "real" || (mode === "4d" && e.color)) col = e.color || col;
-      const tex = mode === "real" && m.userData.tex ? m.userData.tex : null;
+      let col = e.color || KIND_COLORS[e.kind] || "#c0c0c0", tex = m.userData.tex || null;
+      if (!land) {
+        let over = null;
+        if (mode === "type") over = KIND_COLORS[e.kind] || "#c0c0c0";
+        else if (mode === "storey") over = e.storey != null ? STOREY_PAL[idx[e.storey] % STOREY_PAL.length] : null;
+        else if (mode === "skeleton") over = SKEL_COLORS[e.kind] || "#b0aea8";
+        else if (mode === "4d" && data) {
+          const st = data[m.userData.eid] || "done";
+          if (st === "todo") { over = "#9aa5b4"; mat.transparent = true; mat.opacity = 0.07; mat.depthWrite = false; }
+          else if (st === "active") over = "#eb6834";
+        } else if (mode === "damage" && data) {
+          const v = data[m.userData.eid];
+          over = v === undefined || v === 0 ? "#3e9f4b" : rampColor(v);
+        }
+        if (over) { col = over; tex = null; }
+      }
       if (mat.map !== tex) { mat.map = tex; mat.needsUpdate = true; }
       if (tex) col = e.tint || "#ffffff";
-      if (mode === "storey") col = e.storey != null ? STOREY_PAL[idx[e.storey] % STOREY_PAL.length] : "#c9d6b0";
-      else if (mode === "4d" && data) {
-        const st = data[m.userData.eid] || "done";
-        if (st === "todo") { col = "#9aa5b4"; mat.transparent = true; mat.opacity = 0.07; mat.depthWrite = false; }
-        else if (st === "active") col = "#eb6834";
-      } else if (mode === "damage" && data) {
-        const v = data[m.userData.eid]; col = v === undefined || (e.kind === "site") ? "#d5d9df" : rampColor(v);
-        if (v === undefined || v === 0) { if (e.kind !== "site") col = "#3e9f4b"; }
-        if (e.kind === "site" || e.kind === "vegetation") { mat.transparent = true; mat.opacity = 0.35; }
-      }
       mat.color.set(col);
     }
+    this._vis();
     this._nightMats();
     if (this.sel) this._hi(this.sel, true);
   }
-  _hi(id, on) { for (const m of this.byId.get(id) || []) m.material.emissive?.set(on ? 0x2a78d6 : 0x000000); }
+  _hi(id, on) {
+    const ms = this.skeletonOn ? this.skelMeshes.filter((m) => m.userData.eid === id) : this.byId.get(id) || [];
+    for (const m of ms) m.material.emissive?.set(on ? 0x2a78d6 : 0x000000);
+  }
   select(id) { if (this.sel) this._hi(this.sel, false); this.sel = id; if (id) this._hi(id, true); }
   _pick(ev) {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
     const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, this.camera);
-    const hits = rc.intersectObjects(this.meshes.filter((m) => m.visible && m.material.opacity > 0.2), false).filter((h) => { const c = this.clip; return c.distanceToPoint(h.point) >= 0; });
+    const hits = rc.intersectObjects(this._activeMeshes().filter((m) => m.visible && m.material.opacity > 0.2), false).filter((h) => { const c = this.clip; return c.distanceToPoint(h.point) >= 0; });
     const id = hits.length ? hits[0].object.userData.eid : null;
     this.select(id); if (this.onPick) this.onPick(id);
   }

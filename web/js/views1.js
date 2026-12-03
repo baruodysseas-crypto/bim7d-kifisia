@@ -1,5 +1,5 @@
 import { S, T, L, api, h, fmt, eur, pct, toast, modal, closeModal, debounce, chart, ax, canvasBox, kpi, numInput, select, field, spinner, PAL } from "./util.js";
-import { Viewer, KIND_COLORS, rampColor } from "./viewer.js";
+import { Viewer, KIND_COLORS, SKEL_COLORS, rampColor } from "./viewer.js";
 import { DamageAnim, VideoRecorder, drawOverlay } from "./anim.js";
 
 let viewer = null;
@@ -169,7 +169,7 @@ export async function modelView(root) {
   } else { range = { min: viewer.bounds.min.y, max: viewer.bounds.max.y }; viewer.elMap = els; }
   viewer.onPick = (id) => {
     if (!id) { info.replaceChildren(T("Κάντε κλικ σε στοιχείο.", "Click an element.")); return; }
-    const e = els[id]; const st = S.project.storeys.find((s) => s.id === e.storey);
+    const e = els[id] || (viewer.skeletonOn && viewer.skelEl[id]); if (!e) return; const st = S.project.storeys.find((s) => s.id === e.storey);
     const rows = [[T("Κωδικός", "ID"), id], [T("Όνομα", "Name"), e.name], [T("Τύπος", "Type"), kn(e.kind) + " (" + e.ifc_class + ")"], [T("Όροφος", "Storey"), st ? st[S.lang === "el" ? "name_el" : "name_en"] : "—"], [T("Υλικό", "Material"), e.material], [T("Layer", "Layer"), e.layer], [T("Όγκος", "Volume"), e.volume_m3 != null ? fmt(e.volume_m3, 2) + " m³" : "—"], [T("Επιφάνεια", "Area"), e.area_m2 != null ? fmt(e.area_m2, 2) + " m²" : "—"], [T("Μήκος", "Length"), e.length_m != null ? fmt(e.length_m, 2) + " m" : "—"]];
     if (S.damage && S.damage[id] !== undefined) rows.push([T("Λόγος ζημιάς", "Damage ratio"), pct(S.damage[id], 1)]);
     if (e.exclusive_use) rows.push([T("Αποκλειστική χρήση", "Exclusive use"), e.owner ? `${e.exclusive_use} · ${T("δικαιούχος", "holder")} ${e.owner}` : `${T("όριο", "border")} ${e.exclusive_use}`]);
@@ -182,7 +182,8 @@ export async function modelView(root) {
     if (mode === "real") for (const [c, l] of [["#efebe4", T("Λευκός σοβάς", "White render")], ["#8f8378", T("Πλαίσια εξωστών", "Balcony frames")], ["#8a6242", T("Ξύλο (επενδύσεις, ζαρντινιέρες, πόρτες)", "Timber (cladding, planters, gates)")], ["#33373b", T("Κάγκελα (ανθρακί)", "Fences (anthracite)")], ["#5d5f61", T("Ράμπα υπογείου", "Basement ramp")], ["#86a364", T("Γκαζόν / φύτευση", "Lawn / planting")], ["#c9c7c1", T("Πλακοστρώσεις", "Paving")]]) legend.append(h("span", {}, h("i", { style: { background: c } }), l));
     else if (mode === "type") for (const k of [...new Set(Object.values(els).map((e) => e.kind))]) legend.append(h("span", {}, h("i", { style: { background: KIND_COLORS[k] } }), kn(k)));
     else if (mode === "storey") S.project.storeys.forEach((s, i) => legend.append(h("span", {}, h("i", { style: { background: ["#6250d6", "#2a78d6", "#1baf7a", "#eda100", "#eb6834", "#e87ba4", "#008300", "#e34948"][i % 8] } }), s[S.lang === "el" ? "name_el" : "name_en"])));
-    else if (mode === "4d") legend.append(h("span", {}, h("i", { style: { background: "#e6dccb" } }), T("Ολοκληρώθηκε (χρώμα τύπου)", "Done (type colour)")), h("span", {}, h("i", { style: { background: "#eb6834" } }), T("Σε εξέλιξη", "In progress")), h("span", {}, h("i", { style: { background: "#dfe3e8", border: "1px solid #9aa5b4" } }), T("Δεν ξεκίνησε", "Not started")));
+    else if (mode === "skeleton") for (const [k, l] of [["footing", T("Θεμελίωση", "Foundation")], ["column", T("Υποστυλώματα", "Columns")], ["beam", T("Δοκοί", "Beams")], ["slab", T("Πλάκες", "Slabs")], ["wall", T("Τοιχεία Ο/Σ", "RC walls")], ["stair", T("Κλίμακες", "Stairs")]]) legend.append(h("span", {}, h("i", { style: { background: SKEL_COLORS[k] } }), l));
+    else if (mode === "4d") legend.append(h("span", {}, h("i", { style: { background: "#efebe4" } }), T("Ολοκληρώθηκε (υλικά)", "Done (materials)")), h("span", {}, h("i", { style: { background: "#eb6834" } }), T("Σε εξέλιξη", "In progress")), h("span", {}, h("i", { style: { background: "#dfe3e8", border: "1px solid #9aa5b4" } }), T("Δεν ξεκίνησε", "Not started")));
     else if (mode === "damage") legend.append(h("div", { style: { width: "100%" } }, h("div", { class: "small" }, S.damageLabel || T("Σενάριο ζημιάς", "Damage scenario")), h("div", { class: "ramp" }), h("div", { class: "row small", style: { justifyContent: "space-between" } }, h("span", {}, "0%"), h("span", {}, "≥60%"))));
   };
   const week = h("input", { type: "range", min: 0, max: 47, value: 47, step: 1 });
@@ -200,10 +201,16 @@ export async function modelView(root) {
     fourD.style.display = m === "4d" ? "block" : "none";
     if (m === "4d") { if (!sched) { sched = await api(`/projects/${S.pid}/schedule`); week.max = sched.weeks; week.value = Math.min(week.value, sched.weeks); } apply4d(); }
     else if (m === "damage") viewer.setMode("damage", S.damage || {});
-    else viewer.setMode(m);
+    else if (m === "skeleton") {
+      if (!viewer.skelRoot) {
+        try { const r = await api(`/projects/${S.pid}/skeleton`); if (r.elements.length) await viewer.loadSkeleton(`/api/projects/${S.pid}/skeleton.glb?v=${Date.now()}`, r.elements); }
+        catch (e) { toast(T("Δεν φορτώθηκε ο σκελετός: ", "Frame model not loaded: ") + e.message); }
+      }
+      viewer.setMode(m);
+    } else viewer.setMode(m);
     setLegend();
   };
-  [["real", T("Υλικά", "Materials")], ["type", T("Τύπος", "Type")], ["storey", T("Όροφος", "Storey")], ["4d", "4D"], ["damage", T("Ζημιές", "Damage")]].forEach(([m, l]) => modeSeg.append(h("button", { "data-m": m, onclick: () => setMode(m) }, l)));
+  [["real", T("Υλικά", "Materials")], ["skeleton", T("Σκελετός", "Frame")], ["type", T("Τύπος", "Type")], ["storey", T("Όροφος", "Storey")], ["4d", "4D"], ["damage", T("Ζημιές", "Damage")]].forEach(([m, l]) => modeSeg.append(h("button", { "data-m": m, onclick: () => setMode(m) }, l)));
   const fourD = h("div", { style: { display: "none" } }, week, weekLbl, h("div", { class: "row", style: { marginTop: "6px" } }, h("button", { class: "btn small", onclick: (e) => { if (playing) { clearInterval(playing); playing = null; e.target.textContent = "▶ " + T("Αναπαραγωγή", "Play"); return; } e.target.textContent = "⏸ " + T("Παύση", "Pause"); if (Number(week.value) >= Number(week.max)) week.value = 0; playing = setInterval(() => { if (!week.isConnected) { clearInterval(playing); playing = null; return; } week.value = Number(week.value) + 1; apply4d(); if (Number(week.value) >= Number(week.max)) { clearInterval(playing); playing = null; e.target.textContent = "▶ " + T("Αναπαραγωγή", "Play"); } }, 450); } }, "▶ " + T("Αναπαραγωγή", "Play"))));
   week.oninput = apply4d;
   const stSel = select([["", T("Όλοι οι όροφοι", "All storeys")], ...S.project.storeys.map((s) => [s.id, s[S.lang === "el" ? "name_el" : "name_en"]])], "", (v) => viewer.setStorey(v || null));

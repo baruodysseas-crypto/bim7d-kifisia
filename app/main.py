@@ -229,6 +229,22 @@ def model_glb(pid: str) -> Response:
     return FileResponse(f, media_type="model/gltf-binary", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/api/projects/{pid}/skeleton.glb")
+def skeleton_glb(pid: str) -> Response:
+    get_project(pid)
+    f = store.skeleton_glb_path(pid)
+    if not f.exists():
+        raise HTTPException(404, "no frame model")
+    return FileResponse(f, media_type="model/gltf-binary", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/projects/{pid}/skeleton")
+def skeleton_info(pid: str) -> dict[str, Any]:
+    get_project(pid)
+    f = store.project_dir(pid) / "skeleton.json"
+    return {"elements": json.loads(f.read_text(encoding="utf-8")) if f.exists() else []}
+
+
 @app.get("/api/projects/{pid}/elements")
 def elements(pid: str, kind: str | None = None, storey: str | None = None, limit: int = 2000) -> dict[str, Any]:
     p = get_project(pid)

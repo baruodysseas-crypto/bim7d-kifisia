@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 111
+DEMO_REV = 113
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1722,6 +1722,63 @@ def landscape_parts() -> list[dict]:
     add("Wood cladding stairwell ground-first", "pergola", _box_mesh(8.25, 6.80, 0.0, 10.05, 6.84, LEVELS["second"]), C["wood_dark"], "wood_cladding_m2", "face_x")
     add("Wood cladding stairwell second", "pergola", _box_mesh(8.25, 5.20, LEVELS["second"], 10.05, 5.24, LEVELS["attic"]), C["wood_dark"], "wood_cladding_m2", "face_x")
     return out
+
+
+def skeleton_parts(elements: list[dict], meshes: dict[str, trimesh.Trimesh]) -> tuple[list[dict], dict[str, trimesh.Trimesh]]:
+    """The load-bearing frame for the "Σκελετός" view (user): columns, beams, RC walls and slabs from the user's Rhino 7 frame model
+    (app/data/skeleton_rhino.npz, made by tools/import_skeleton.py), completed with what that file does not hold, taken from the
+    model: foundation (raft and foundation beams), stairs, the walls of the cour anglaise, and the attic and roof above the attic
+    floor slab. The Rhino levels are kept: the foundation sits 5 cm lower and the attic and roof 15 cm lower than in the model, so
+    the frame closes without gaps. Visual only: the quantities stay with the model elements."""
+    path = DATA / "skeleton_rhino.npz"
+    if not path.exists():
+        return [], {}
+    d = np.load(path)
+    V, F = d["V"].astype(np.float64), d["F"].astype(np.int64)
+    out, sk = [], {}
+    rh_cols_attic = []
+    SID = {d_["key"]: d_["id"] for d_ in storeys_def()}
+    attic = SID["attic"]
+    for k, it in enumerate(json.loads(str(d["index"]))):
+        sid = f"SK{k + 1:04d}"
+        m = trimesh.Trimesh(V[it["v0"]:it["v0"] + it["nv"]], F[it["f0"]:it["f0"] + it["nf"]] - it["v0"], process=False)
+        if it["kind"] == "column" and it["storey"] == "attic":
+            b = np.array(it["bounds"])
+            rh_cols_attic.append((sid, (b[0][:2] + b[1][:2]) / 2))
+        out.append({"id": sid, "name": it["name"], "kind": it["kind"], "storey": SID[it["storey"]], "material": "concrete",
+                    "volume_m3": it["volume_m3"], "source": "Rhino σκελετός"})
+        sk[sid] = m
+    structural = ("footing", "column", "beam", "slab", "roof", "stair", "wall")
+    ours_attic_cols = []
+    for e in elements:
+        nm, kind, st = e["name"], e["kind"], e.get("storey")
+        if kind not in structural or (e.get("layer") or "").startswith("land_") or e["id"] not in meshes:
+            continue
+        if e.get("material") != "concrete" or nm.startswith(("Lintel", "Frame band")):
+            continue
+        dz = None
+        if kind == "footing":
+            dz = -0.05
+        elif kind == "stair" or nm.startswith("Cour anglaise"):
+            dz = 0.0
+        elif kind == "roof" or (st == attic and not nm.startswith("Floor slab attic")):
+            dz = -0.15
+        if dz is None:
+            continue
+        m = meshes[e["id"]].copy()
+        if kind == "column" and st == attic:
+            b = m.bounds
+            ours_attic_cols.append((b[0][:2] + b[1][:2]) / 2)
+        m.apply_translation((0, 0, dz))
+        out.append({"id": e["id"], "name": nm, "kind": "slab" if kind == "roof" else kind, "storey": st, "material": "concrete",
+                    "volume_m3": round(float(e["qty"].get("volume_m3") or 0), 3), "source": "μοντέλο"})
+        sk[e["id"]] = m
+    # the short attic posts of the Rhino file stand where the model carries a full attic column up to the roof: the model's wins
+    drop = {sid for sid, c in rh_cols_attic if any(np.hypot(*(c - o)) < 0.45 for o in ours_attic_cols)}
+    out = [o for o in out if o["id"] not in drop]
+    for sid in drop:
+        sk.pop(sid)
+    return out, sk
 
 
 def real_parts() -> list[dict]:
