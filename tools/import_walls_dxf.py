@@ -8,8 +8,10 @@ The drawing holds the five plans side by side, from left to right: basement, gro
 Openings (doors, windows) are not taken from this drawing. Every coordinate is first squared to the 5 cm grid of the plan
 (measured from the lift corner): all dimensions of the building are multiples of 5 cm, so the few mm of drawing error (and
 lines a fraction of a degree off square) disappear. Then each pair of parallel lines 4–45 cm apart with nothing between them
-becomes a wall rectangle (tools/import_plan_walls.wall_rects). The decks, planters, glass and louvres already in
-plan_walls.json (read from the permit drawings) are kept.
+Each wall is drawn closed (a rectangle; where it ends on a column or RC wall, the face of that column closes it), so the
+lines of layer 0 together with the column outlines are cut into faces: every thin face (up to 45 cm across) outside the
+columns is one wall rectangle. The decks, planters, glass and louvres already in plan_walls.json (read from the permit
+drawings) are kept.
 
 usage:  python tools/import_walls_dxf.py app/data/src/toixopoiia.dxf
 """
@@ -23,7 +25,9 @@ from pathlib import Path
 import ezdxf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from import_plan_walls import LIFT_CORNER, wall_rects  # noqa: E402
+from import_plan_walls import LIFT_CORNER  # noqa: E402
+from shapely.geometry import LineString, Polygon, box  # noqa: E402
+from shapely.ops import polygonize, unary_union  # noqa: E402
 
 ORDER = ["basement", "ground", "first", "second", "attic"]          # left to right in the drawing
 GRID = 0.05
@@ -48,17 +52,31 @@ def main(path: str) -> None:
         if e.dxf.layer == "0":
             p = [v[:2] for v in e.get_points()] + ([e.get_points()[0][:2]] if e.closed else [])
             segs += [(a[0], a[1], b[0], b[1]) for a, b in zip(p[:-1], p[1:])]
+    cols_all = [[v[:2] for v in e.get_points()] for e in msp.query("LWPOLYLINE") if e.dxf.layer == "ΠΡΟΤΕΙΝΟΜΕΝΟΣ ΦΟ"]
     dst = Path(__file__).resolve().parents[1] / "app" / "data" / "plan_walls.json"
     data = json.loads(dst.read_text(encoding="utf-8"))
     counts = {}
     for st, (ax, ay) in zip(ORDER, lifts):
         X0, Y0 = ax - LIFT_CORNER[0], ay - LIFT_CORNER[1]
-        sq = lambda v, o: math.floor((v - o) / GRID + 0.5 + 1e-9) * GRID + o     # noqa: E731  (5 cm grid of the plan)
-        own = [s for s in segs if X0 - 3 < (s[0] + s[2]) / 2 < X0 + 23]
+        sq = lambda v, o: round(math.floor((v - o) / GRID + 0.5 + 1e-9) * GRID, 4)     # noqa: E731  (5 cm grid of the plan)
+        own = [s_ for s_ in segs if X0 - 3 < (s_[0] + s_[2]) / 2 < X0 + 23]
         own = [(sq(x1, X0), sq(y1, Y0), sq(x2, X0), sq(y2, Y0)) for x1, y1, x2, y2 in own]
-        own = [s for s in own if abs(s[0] - s[2]) + abs(s[1] - s[3]) > 1e-6]
-        walls = [[round(v, 3) for v in r] for r in wall_rects(own, X0, Y0)]
-        data["storeys"].setdefault(st, {})["walls"] = walls
+        own = [s_ for s_ in own if abs(s_[0] - s_[2]) + abs(s_[1] - s_[3]) > 1e-6]
+        cols = [Polygon([(sq(q[0], X0), sq(q[1], Y0)) for q in p]).buffer(0) for p in cols_all
+                if X0 - 3 < sum(q[0] for q in p) / len(p) < X0 + 23]
+        cu = unary_union(cols)
+        net = unary_union([LineString([(a_, b_), (c_, d_)]) for a_, b_, c_, d_ in own] +
+                          [c.exterior for c in cols if c.geom_type == "Polygon"])
+        walls = []
+        for f in polygonize(net):
+            x0, y0, x1, y1 = f.bounds
+            if min(x1 - x0, y1 - y0) > 0.455 or f.intersection(cu).area > 0.5 * f.area:
+                continue                                               # a room, or a column
+            if abs(f.area - box(x0, y0, x1, y1).area) > 1e-4:
+                print(f"  {st}: wall face not rectangular at {tuple(round(v, 2) for v in f.bounds)} – skipped")
+                continue
+            walls.append([round(v, 3) for v in (x0, y0, x1, y1)])
+        data["storeys"].setdefault(st, {})["walls"] = sorted(walls)
         data["storeys"][st]["offset"] = [round(X0, 4), round(Y0, 4)]
         counts[st] = len(walls)
     data["source"] = (f"{Path(path).name} – καθαρό σχέδιο τοιχοποιίας του χρήστη (layer 0, κάνναβος 5 cm, θέση από το φρεάτιο "
