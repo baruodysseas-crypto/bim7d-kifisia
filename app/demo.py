@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 105
+DEMO_REV = 106
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2430,6 +2430,9 @@ def entrance_path_parts() -> list[dict]:
     sl = [_box_mesh(7.23, y, z_low - 0.05, 7.27, y + 0.04, 1.80) for y in np.arange(-3.12, 5.20, 0.10)]
     sl.append(_box_mesh(7.22, -3.15, 1.76, 7.28, 5.25, 1.80))   # black slat fence behind the left planter, from the fountain path to the building
     add("Slat fence entrance path west", "fence", trimesh.util.concatenate(sl), color="#2f3336", measure="length")
+    sr = [_box_mesh(11.03, y, z_low - 0.05, 11.07, y + 0.04, 1.80) for y in np.arange(-3.12, 5.20, 0.10)]
+    sr.append(_box_mesh(11.02, -3.15, 1.76, 11.08, 5.25, 1.80))   # the same fence behind the right planter, towards the east yard
+    add("Slat fence entrance path east", "fence", trimesh.util.concatenate(sr), color="#2f3336", measure="length")
     return out
 
 
