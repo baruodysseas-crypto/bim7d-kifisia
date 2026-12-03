@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 99
+DEMO_REV = 100
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -256,6 +256,8 @@ def _oriented_box(p, q, z0, h, t) -> trimesh.Trimesh:
 
 
 T_ROOF = 0.20
+OUT_Z = -0.71                      # street level (top of the pavement): the ground of the neighbouring plots outside the boundary walls
+PLOT_OUT = Polygon([(-3.20, -6.25), (-3.20, 33.20), (22.97, 28.83), (22.97, -6.25)])   # outer faces of the boundary walls
 GARDEN_Z = 0.02                    # one level for every garden surface (paving and lawn flush), the finish of the yards on the slab
 YARD_W_FENCE = (7.23, 7.27)        # slat fence between the entrance path and the west yard (x)
 ROOF_BACK_Z = 2.35                # back eaves of the hipped attic roofs above the attic floor (doors 2.05 to the roof terraces)
@@ -1773,6 +1775,9 @@ def real_parts() -> list[dict]:
             drop |= c[:, 2] < 0.2
         if "Grass_A" in it["material"]:                           # grass patches left under the old slab, inside the fountain basin
             drop |= (c[:, 0] > -1.70) & (c[:, 0] < 0.0) & (c[:, 1] > -3.10) & (c[:, 1] < -1.50)
+        if "Grass_A" in it["material"] or "Soil" in it["material"]:  # outside the plot (own sloping levels): one lawn at street level instead
+            out_plot = (c[:, 0] < -3.18) | (c[:, 0] > 22.95) | (c[:, 1] > 33.18 - (c[:, 0] + 3.2) * 0.1662)
+            drop |= out_plot | ((c[:, 1] < -6.25) & (c[:, 2] > -1.0))
         if "SKU0039" in it["material"]:                           # black end wall of the pool beside the west path (user)
             drop |= (c[:, 0] < -1.6) & (c[:, 1] > -3.15) & (c[:, 1] < -1.5)
         f = f[~drop]
@@ -1835,6 +1840,8 @@ def _vegetation(d, V, ground_meshes=()) -> list[dict]:
                 g = h[2] if g is None else max(g, h[2])
         if g is None:
             g = LEVELS["ground"] - 0.15
+        if not PLOT_OUT.contains(Point(cx, cy)):
+            g = OUT_Z                                          # outside the plot: the levelled ground at street level
         # keep the crown out of the building: its radius stops 0.3 m short of the walls and cantilevers; a tree that would stand
         # inside them is dropped
         dist = BLDG.distance(Point(cx, cy))
@@ -2332,6 +2339,35 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     return out, round(fence_len, 2)
 
 
+def site_surround_parts(parts: list[dict]) -> list[dict]:
+    """Ground outside the plot (user): one lawn at street level round the boundary walls, wide enough for every tree to stand on
+    it, and the whole site filled with soil below street level, so from the sides only soil shows under the road and the lawn."""
+    out: list[dict] = []
+    xs, ys = [-6.0, 26.5], [-11.0, 33.36]
+    for p in parts:
+        if p["name"].startswith("Tree trunk"):
+            for c_ in p["mesh"].split(only_watertight=False):
+                b = c_.bounds
+                xs += [b[0][0] - 2.0, b[1][0] + 2.0]
+                ys += [b[1][1] + 2.0]
+    x0, x1, y1 = min(xs), max(xs), max(ys)
+    road = sbox(-6.0, -11.0, 26.5, -6.90)                   # road and pavement of the Rhino site
+    land = sbox(x0, -6.90, x1, y1)
+    lawn = land.difference(PLOT_OUT).difference(sbox(7.0, -7.0, 11.10, -6.20)).difference(sbox(18.25, -7.0, 22.97, -6.20))
+    out.append({"name": "Lawn outside the plot (street level)", "layer": "land_site_surround_0", "mesh": _poly_plate(lawn, OUT_Z - 0.10, OUT_Z),
+                "props": {"color": "#6f8f4a", "tex": "grass", "tex_m": 1.5, "landscape": "visual", "source": "περιβάλλων χώρος (οπτικό)"}})
+    site = unary_union([road, land])
+    z_bot = -4.40
+    rim = site.buffer(0.06, join_style=2).difference(site)
+    soil = dict(color="#6e5640", tex="soil", tex_m=1.5, landscape="visual", source="περιβάλλων χώρος (οπτικό)")
+    for k_, (reg, top) in enumerate(((rim.intersection(sbox(-99, -99, 99, -6.90)), -0.88), (rim.difference(sbox(-99, -99, 99, -6.90)), OUT_Z - 0.003))):
+        if not reg.is_empty:
+            out.append({"name": f"Soil fill, sides {k_ + 1}", "layer": f"land_site_surround_{k_ + 1}", "mesh": _poly_plate(reg, z_bot, top), "props": dict(soil)})
+    out.append({"name": "Soil fill, base", "layer": "land_site_surround_3", "mesh": _poly_plate(site.buffer(0.06, join_style=2), z_bot - 0.05, z_bot),
+                "props": dict(soil)})
+    return out
+
+
 def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dict[str, trimesh.Trimesh]]:
     members = json.loads((DATA / "members.json").read_text(encoding="utf-8"))
     windows = json.loads((DATA / "windows.json").read_text(encoding="utf-8"))
@@ -2348,6 +2384,7 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
         parts += connect_real_parts(parts)                     # fixings missing from the Rhino export (nothing hangs in the air)
         ax_parts, ax_fence = exclusive_use_parts()             # ground-level layout and borders of the exclusive uses (their DXF)
         parts += ax_parts
+        parts += site_surround_parts(parts)                    # lawn at street level round the plot, soil fill below it (user)
         land_q["fence_m"] = round(land_q.get("fence_m", 0.0) + ax_fence, 3)
     else:
         land_q = {}
