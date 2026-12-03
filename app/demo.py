@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 115
+DEMO_REV = 116
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2572,11 +2572,62 @@ def entrance_path_parts() -> list[dict]:
     return out
 
 
+def _seal_wall_slivers(parts: list[dict], gap: float = 0.05) -> None:
+    """Small gaps (up to 2 x `gap`, i.e. 10 cm) left between a partition and the element it meets – another partition, a column,
+    an external wall, a door frame, the lift shaft – are filled with masonry from the floor to the soffit, so all walls join (user).
+    Openings (doors, windows, passages) are far wider and are not touched. Checked on a plan section 1.20 m above each floor."""
+    from shapely.geometry import box as _b
+    solid_layers = ("intwall_", "wall_", "retwall_", "column_", "door_", "window_", "stair_")
+    for si, st in enumerate(STOREY_ORDER):
+        z_floor = LEVELS[st]
+        z = z_floor + 1.20
+        iw = next((p_ for p_ in parts if p_["name"] == f"Internal walls {st}"), None)
+        if iw is None:
+            continue
+        solids, inner, tops = [], [], []
+        for p_ in parts:
+            lay = p_["layer"]
+            if not (any(lay == f"{k_}{st}" for k_ in solid_layers) or p_["name"] == f"Lift shaft front wall {st}"):
+                continue
+            for c in p_["mesh"].split(only_watertight=False):
+                b = c.bounds
+                if b[0][2] > z or b[1][2] < z:
+                    continue
+                r = _b(b[0][0], b[0][1], b[1][0], b[1][1])
+                if r.area < 1e-6:
+                    continue
+                solids.append(r)
+                if p_ is iw:
+                    inner.append(r)
+                    tops.append((r, b[1][2]))
+        if not inner:
+            continue
+        allu = unary_union(solids)
+        closed = allu.buffer(gap, join_style=2, cap_style=3).buffer(-gap, join_style=2, cap_style=3)
+        slivers = closed.difference(allu)
+        inner_u = unary_union(inner)
+        add_ = []
+        for g in getattr(slivers, "geoms", [slivers]):
+            if g.is_empty or g.geom_type != "Polygon" or g.area < 2e-4 or g.distance(inner_u) > 0.005:
+                continue
+            # height: up to the top of the partition it closes (the soffit; under a roof or stair the partition's own top)
+            zt = min((t for r, t in tops if r.distance(g) < 0.005), default=None)
+            if zt is None:
+                continue
+            for r in _rects_of(g):
+                if (r[2] - r[0]) > 0.003 and (r[3] - r[1]) > 0.003:
+                    add_.append(_box_mesh(r[0], r[1], z_floor, r[2], r[3], zt))
+        if add_:
+            iw["mesh"] = trimesh.util.concatenate([iw["mesh"]] + add_)
+            iw["props"]["sealed_gaps"] = len(add_)
+
+
 def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dict[str, trimesh.Trimesh]]:
     members = json.loads((DATA / "members.json").read_text(encoding="utf-8"))
     windows = json.loads((DATA / "windows.json").read_text(encoding="utf-8"))
     gantt = json.loads((DATA / "gantt.json").read_text(encoding="utf-8"))
     parts, meta3d = build_parts(members, windows)
+    _seal_wall_slivers(parts)                                  # partitions joined to everything they meet (user: no small gaps)
     land = landscape_parts()
     rp = real_parts()
     land_q = landscape_quantities(land)
