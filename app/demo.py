@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 110
+DEMO_REV = 111
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1835,6 +1835,8 @@ def _vegetation(d, V, ground_meshes=()) -> list[dict]:
             g = OUT_Z                                          # outside the plot: the levelled ground at street level
         # keep the crown out of the building: its radius stops 0.3 m short of the walls and cantilevers; a tree that would stand
         # inside them is dropped
+        if abs(cx + 1.5) < 0.6 and abs(cy + 5.5) < 0.6:          # the tree at the front west corner: into the soil of the corner (user)
+            cx, cy, g = -2.40, -5.15, -0.60
         dist = BLDG.distance(Point(cx, cy))
         if dist < 1.0:
             continue
@@ -2230,15 +2232,15 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     paving = paving.intersection(site_in).difference(foot).difference(pits)
     west = unary_union([paving, ax1_pave, sbox(-3.00, -5.80, -1.76, -0.05), sbox(-3.00, -0.05, 0.0, 10.60), back_path]).buffer(0.01, join_style=2).buffer(-0.01, join_style=2)
     west = west.intersection(site_in).difference(foot).difference(pits)
-    west_soil = sbox(-3.00, -5.80, -1.76, -4.35)                   # corner left of the end of the pool path: soil, not paving (user)
-    west = west.difference(west_soil)
+    west_soil = sbox(-3.00, -5.80, -1.76, -4.35)                   # corner left of the end of the pool path: soil at lawn level (user)
+    west = west.difference(sbox(-3.00, -5.80, -1.76, -2.55))      # the pool path runs on to the wall and climbs 3 steps to this paving
     add("Paving west side and along the boundary", "site", _poly_plate(west, -0.05, 0.02), color="#c9c7c1", tex="tile_light", tex_m=1.2,
         area_m2=round(west.area, 2), exclusive_use="ΑΧ1", owner=owner["ΑΧ1"])
-    add("Paving along the boundary, front (base)", "site", _box_mesh(-3.00, -5.80, -0.85, -1.76, -0.05, -0.05), color="#c9c7c1")
-    add("Soil bed west corner", "site", _poly_plate(west_soil, -0.05, -0.01), color="#6e5640", tex="soil", tex_m=1.5)
-    # steps at the end of the path in front of the pool (user): 4 risers of 15.5 cm, treads 30 cm, up to the boundary paving
-    for i_, zt_ in enumerate((0.02 - 0.155, 0.02 - 0.31, 0.02 - 0.465)):
-        add(f"Step pool path {i_ + 1}", "site", _box_mesh(-1.76 + 0.30 * i_, -4.35, -0.85, -1.46 + 0.30 * i_, -3.15, zt_),
+    add("Paving along the boundary, front (base)", "site", _box_mesh(-3.00, -2.55, -0.85, -1.76, -0.05, -0.05), color="#c9c7c1")
+    add("Soil bed west corner", "site", _poly_plate(west_soil, -0.85, -0.60), color="#6e5640", tex="soil", tex_m=1.5)
+    # 3 steps (user) at the west end of the pool path, up towards the house to the boundary paving: risers 20.7 cm, treads 30 cm
+    for i_, zt_ in enumerate((-0.60 + 0.207, -0.60 + 0.414)):
+        add(f"Step pool path {i_ + 1}", "site", _box_mesh(-3.00, -3.15 + 0.30 * i_, -0.85, -1.76, -2.85 + 0.30 * i_, zt_),
             color="#c9c7c1", tex="tile_light", tex_m=1.2)
     # strip between the pool and the west yard (user): paved path between two planting rows
     add("Paving between pool and yard", "site", _poly_plate(sbox(-1.30, -1.05, 7.20, -0.55), -0.30, GARDEN_Z), color="#c9c7c1", tex="tile_light", tex_m=1.2)
@@ -2288,8 +2290,8 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     # path in front of the pool (user): 1.20 m wide, at the level of the entrance path and joined to it, planting beds on both sides
     add("Planting bed in front of the pool", "site", _poly_plate(unary_union([sbox(-1.76, -5.80, 7.27, -4.35), sbox(-1.76, -3.15, 7.27, -3.02)]), -0.85, -0.60),
         color="#6f8f4a", tex="grass", tex_m=1.5)
-    add("Path in front of the pool", "site", _poly_plate(sbox(-1.76, -4.35, 7.40, -3.15), -0.85, -0.60), color="#c9c7c1", tex="tile_light", tex_m=1.2,
-        area_m2=round(9.16 * 1.20, 2))
+    add("Path in front of the pool", "site", _poly_plate(sbox(-3.00, -4.35, 7.40, -3.15), -0.85, -0.60), color="#c9c7c1", tex="tile_light", tex_m=1.2,
+        area_m2=round(10.40 * 1.20, 2))
     # the tree the boundary path curves round (DXF), crown kept off the cantilevers of the house
     for t in d.get("trees", []):
         if t["x"] < -1.9 and 0 < t["y"] < 6:
