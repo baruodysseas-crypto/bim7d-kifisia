@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 101
+DEMO_REV = 105
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -360,6 +360,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             if dk:
                 outside = outside.difference(unary_union(dk["planters"] + [sbox(*r) for r in dk["posts"]]))
             out_tex = ("tile_light", 1.2) if st == "ground" else ("tile_dark", 0.6)      # light stone on the yards, dark grey tiles on the balconies (renders)
+            if st == "ground":
+                outside = outside.difference(sbox(7.25, -1.0, 11.05, 6.85))    # the entrance path has its own stone slabs (user's image)
             finishes = [("Floor finish interior", inside, "tile_light", 1.2), ("Floor finish balcony", outside, *out_tex)]
             for nm_f, gpoly, tex, tm in finishes:
                 gpoly = gpoly.buffer(-0.01, join_style=2)
@@ -563,15 +565,6 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     # the roof of the stairwell; on the ground floor the entrance door itself is the timber part
     add("Timber cladding core front first-attic", "pergola", _box_mesh(8.25, 7.96, L["first"] - SLAB_T, 10.05, 8.00, zt + CORE_ROOF_DZ), color="#8c6038",
         tex="wood_planks", tex_m=1.2, measure="face_x", landscape="wood_cladding_m2")
-    # dark slat fence between the entrance path and the east yard (renders): 40x40 slats every 10 cm, 1.60 m high
-    slats_f = [_box_mesh(11.03, y, L["ground"], 11.07, y + 0.04, L["ground"] + 1.60) for y in np.arange(0.02, 5.20, 0.10)]
-    slats_f.append(_box_mesh(11.02, 0.0, L["ground"] + 1.56, 11.08, 5.25, L["ground"] + 1.60))
-    add("Slat fence entrance path", "fence", trimesh.util.concatenate(slats_f), color="#2f3336", landscape="fence_m", measure="length")
-    # the same fence on the west side of the entrance path, between the path and the west yard (Rhino)
-    xf0, xf1 = YARD_W_FENCE
-    slats_w = [_box_mesh(xf0, y, L["ground"], xf1, y + 0.04, L["ground"] + 1.60) for y in np.arange(0.02, 5.20, 0.10)]
-    slats_w.append(_box_mesh(xf0 - 0.01, 0.0, L["ground"] + 1.56, xf1 + 0.01, 5.25, L["ground"] + 1.60))
-    add("Slat fence entrance path west", "fence", trimesh.util.concatenate(slats_w), color="#2f3336", landscape="fence_m", measure="length")
     panels = [(-1.20, 2.70), (3.07, 6.97), (7.35, 11.25), (11.35, 15.25), (15.62, 19.52)]   # timber louvre panels (Rhino layer doma)
     band_y = (3.50, 5.25)
     band = sbox(-1.60, band_y[0], 19.80, band_y[1]).difference(unary_union([sbox(xa, 3.66, xb, 4.56) for xa, xb in panels]))
@@ -729,14 +722,7 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     for k, (x, y, z, st) in enumerate(downs):
         add(f"Downlight {st} {k + 1}", f"furniture_light_{st}", _box_mesh(x - 0.06, y - 0.06, z - 0.012, x + 0.06, y + 0.06, z - 0.002),
             color="#f6f2ea", light="down", visual=True, source="φωτισμός όψεων (νυχτερινή άποψη)")
-    # garden bollards: two straight, symmetric rows along the entrance path, every 2.0 m, 30 cm off the fences
-    for k, (x, y) in enumerate([(x, y) for y in (-2.2, -0.2, 1.8, 3.8) for x in (YARD_W_FENCE[1] + 0.30, 11.03 - 0.30)]):
-        z0 = 0.0 if y >= 0 else (0.08 if y >= -0.5 else -0.08)
-        body = trimesh.creation.cylinder(radius=0.07, height=0.47, sections=16); body.apply_translation((x, y, z0 + 0.235))
-        cap = trimesh.creation.cylinder(radius=0.075, height=0.04, sections=16); cap.apply_translation((x, y, z0 + 0.56))
-        add(f"Garden bollard {k + 1}", "furniture_bollard", trimesh.util.concatenate([body, cap]), color="#2b2d30", visual=True)
-        head = trimesh.creation.cylinder(radius=0.062, height=0.07, sections=16); head.apply_translation((x, y, z0 + 0.505))
-        add(f"Bollard light {k + 1}", "furniture_light", head, color="#f6f2ea", light="bollard", visual=True)
+    # no garden bollards on the entrance path (user's image): the path has raised planters on both sides
     return parts, meta
 
 
@@ -1781,6 +1767,8 @@ def real_parts() -> list[dict]:
         if "Grass_A" in it["material"] or "Soil" in it["material"]:  # outside the plot (own sloping levels): one lawn at street level instead
             out_plot = (c[:, 0] < -3.18) | (c[:, 0] > 22.95) | (c[:, 1] > 33.18 - (c[:, 0] + 3.2) * 0.1662)
             drop |= out_plot | ((c[:, 1] < -6.25) & (c[:, 2] > -1.0))
+        if any(k_ in it["material"] for k_ in ("granite", "Concrete_Flooring", "Soil", "SKU0039")):   # entrance path: rebuilt from the user's image
+            drop |= (c[:, 0] > 6.98) & (c[:, 0] < 11.10) & (c[:, 1] > -3.25) & (c[:, 1] < 6.9) & (c[:, 2] > -1.0) & (c[:, 2] < 3.0)
         if "SKU0039" in it["material"]:                           # black end wall of the pool beside the west path (user)
             drop |= (c[:, 0] < -1.6) & (c[:, 1] > -3.15) & (c[:, 1] < -1.5)
         f = f[~drop]
@@ -1905,6 +1893,8 @@ def _vegetation(d, V, ground_meshes=()) -> list[dict]:
             px, py = x0 + (i + 0.5) * c, y0 + (j + 0.5) * c
             if 0.0 < px < YARD_W_FENCE[0] and 0.7 < py < 5.3:
                 continue                                       # west yard: open lawn and tiles, the hedge stays along the street
+            if 7.0 < px < 11.3 and -3.25 < py < 6.9:
+                continue                                       # entrance path: its own planters (user's image)
             if (-1.3 < px < 7.2 and -1.7 < py < 0.2) or (-1.8 < px < 7.2 and -5.0 < py < -3.0):
                 continue                                       # strip between the pool and the west yard: paved path with planting rows (user)
             zb, zt = Zb[i, j], Zt[i, j]
@@ -2250,7 +2240,7 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
     rng_b = np.random.default_rng(5)
     rows = []
     for yy in (-1.30, -0.30):
-        for xx in np.arange(-1.0, 7.25, 0.45):
+        for xx in np.arange(-1.0, 6.9, 0.45):
             b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
             rr = rng_b.uniform(0.24, 0.30)
             b.apply_scale((rr, rr, rr * 1.25))
@@ -2260,7 +2250,7 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
         for xx in np.arange(-1.45, 7.0, 0.40):
             b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
             rr = rng_b.uniform(0.22, 0.27)
-            b.apply_scale((rr, rr, rr * 1.4)); b.apply_translation((xx + rng_b.uniform(-0.04, 0.04), yy, -0.54 + rr * 1.3))
+            b.apply_scale((rr, rr, rr * 1.4)); b.apply_translation((xx + rng_b.uniform(-0.04, 0.04), yy, -0.58 + rr * 1.3))
             rows.append(b)
     for xx in np.arange(11.6, 17.4, 0.45):                   # ΑΧ6: a row along the street fence, inside the yard (user)
         b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
@@ -2289,9 +2279,9 @@ def exclusive_use_parts() -> tuple[list[dict], float]:
         add("Paving garden (remaining)", "site", _poly_plate(base, -0.05, GARDEN_Z - 0.003), color="#c9c7c1", tex="tile_light", tex_m=1.2,
             area_m2=round(base.area, 2))
     # path in front of the pool (user): 1.20 m wide, at the level of the entrance path and joined to it, planting beds on both sides
-    add("Planting bed in front of the pool", "site", _poly_plate(unary_union([sbox(-1.76, -5.80, 7.27, -4.35), sbox(-1.76, -3.15, 7.27, -3.02)]), -0.85, -0.56),
+    add("Planting bed in front of the pool", "site", _poly_plate(unary_union([sbox(-1.76, -5.80, 7.27, -4.35), sbox(-1.76, -3.15, 7.27, -3.02)]), -0.85, -0.60),
         color="#6f8f4a", tex="grass", tex_m=1.5)
-    add("Path in front of the pool", "site", _poly_plate(sbox(-1.76, -4.35, 7.40, -3.15), -0.85, -0.56), color="#c9c7c1", tex="tile_light", tex_m=1.2,
+    add("Path in front of the pool", "site", _poly_plate(sbox(-1.76, -4.35, 7.40, -3.15), -0.85, -0.60), color="#c9c7c1", tex="tile_light", tex_m=1.2,
         area_m2=round(9.16 * 1.20, 2))
     # the tree the boundary path curves round (DXF), crown kept off the cantilevers of the house
     for t in d.get("trees", []):
@@ -2384,6 +2374,65 @@ def ramp_fill_parts() -> list[dict]:
                        "source": "γέμισμα κάτω από τη ράμπα του υπογείου (οπλισμένο σκυρόδεμα)"}}]
 
 
+def entrance_path_parts() -> list[dict]:
+    """Path to the main entrance, copied from the user's image: large light-grey stone slabs, four steps with an anthracite
+    nosing band from the lower landing at the gate up to the entrance level, a raised planter with stone coping on each side
+    (ornamental grasses and shrubs on the left, a clipped hedge on the right) and the black slat fence behind the left planter.
+    Purely visual (exterior)."""
+    out: list[dict] = []
+    src = "είσοδος: αντιγραφή από την εικόνα του χρήστη (οπτικό)"
+
+    def add(name, kind, mesh, **pr):
+        out.append({"name": name, "layer": f"land_{kind}_entrance_{len(out)}", "mesh": mesh, "props": {"source": src, "landscape": "visual", **pr}})
+    X0, X1 = 7.27, 11.03                                   # between the boundary fences of the path
+    stone = dict(color="#d5d7d8", tex="stone_slab", tex_m=1.2)
+    z_low, z_top, n = -0.60, 0.025, 4
+    rise = (z_top - z_low) / n
+    y_s, tread = -3.25, 0.35
+    for i in range(n):                                     # steps: stone tread, anthracite band on the nosing and the riser
+        ya, zt = y_s + i * tread, z_low + (i + 1) * rise
+        add(f"Entrance step {i + 1}", "site", _box_mesh(X0, ya, z_low - 0.10, X1, ya + tread, zt), **stone)
+        add(f"Entrance step {i + 1} nosing", "site", _box_mesh(X0, ya - 0.004, zt - 0.035, X1, ya + 0.05, zt + 0.002), color="#3b3e42")
+    y_l = y_s + n * tread                                  # entrance level, up to the door
+    add("Entrance path", "site", _box_mesh(X0, y_l, -0.10, X1, 6.85, z_top), **stone)
+    zc, yb0, yb1 = 0.47, y_l + 0.30, 3.20                  # raised planters, stone coping 6 cm, soil 7 cm under the coping
+    for nm_, (a_, b_) in (("left", (X0 + 0.02, 7.89)), ("right", (10.63, X1 - 0.02))):
+        ring = sbox(a_, yb0, b_, yb1).difference(sbox(a_ + 0.06, yb0 + 0.06, b_ - 0.06, yb1 - 0.06))
+        add(f"Planter {nm_} coping", "site", _poly_plate(ring, z_top, zc), **stone)
+        add(f"Planter {nm_} soil", "site", _box_mesh(a_ + 0.06, yb0 + 0.06, z_top, b_ - 0.06, yb1 - 0.06, zc - 0.07), color="#4a3a2c", tex="soil", tex_m=1.0)
+    rng = np.random.default_rng(21)
+    zs = zc - 0.07
+    tufts, bush_l = [], []                                 # left: ornamental grasses (tufts of thin blades) between rounded shrubs
+    for k_, yy in enumerate(np.arange(yb0 + 0.35, yb1 - 0.2, 0.55)):
+        cx = 7.58 + rng.uniform(-0.05, 0.05)
+        if k_ % 2 == 0:
+            for _ in range(22):
+                h_ = rng.uniform(0.45, 0.75)
+                bl = trimesh.creation.cone(radius=0.018, height=h_, sections=4)
+                ang, tilt = rng.uniform(0, 2 * np.pi), rng.uniform(0.15, 0.45)
+                bl.apply_transform(trimesh.transformations.rotation_matrix(tilt, (np.cos(ang), np.sin(ang), 0)))
+                bl.apply_translation((cx + rng.uniform(-0.06, 0.06), yy + rng.uniform(-0.06, 0.06), zs))
+                tufts.append(bl)
+        else:
+            b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+            rr = rng.uniform(0.24, 0.30)
+            b.apply_scale((rr, rr, rr * 1.15)); b.apply_translation((cx, yy, zs + rr * 0.9))
+            bush_l.append(b)
+    add("Planter left grasses", "vegetation", trimesh.util.concatenate(tufts), color="#9bb865")
+    add("Planter left shrubs", "vegetation", trimesh.util.concatenate(bush_l), color="#4f7a34", tex="foliage", tex_m=0.9)
+    bush_r = []                                            # right: clipped hedge of round shrubs
+    for yy in np.arange(yb0 + 0.25, yb1 - 0.15, 0.32):
+        b = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+        rr = rng.uniform(0.17, 0.21)
+        b.apply_scale((rr, rr * 1.3, rr * 2.2)); b.apply_translation((10.82, yy, zs + rr * 1.9))
+        bush_r.append(b)
+    add("Planter right hedge", "vegetation", trimesh.util.concatenate(bush_r), color="#4a7631", tex="foliage", tex_m=0.9)
+    sl = [_box_mesh(7.23, y, z_low - 0.05, 7.27, y + 0.04, 1.80) for y in np.arange(-3.12, 5.20, 0.10)]
+    sl.append(_box_mesh(7.22, -3.15, 1.76, 7.28, 5.25, 1.80))   # black slat fence behind the left planter, from the fountain path to the building
+    add("Slat fence entrance path west", "fence", trimesh.util.concatenate(sl), color="#2f3336", measure="length")
+    return out
+
+
 def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dict[str, trimesh.Trimesh]]:
     members = json.loads((DATA / "members.json").read_text(encoding="utf-8"))
     windows = json.loads((DATA / "windows.json").read_text(encoding="utf-8"))
@@ -2401,6 +2450,7 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
         ax_parts, ax_fence = exclusive_use_parts()             # ground-level layout and borders of the exclusive uses (their DXF)
         parts += ax_parts
         parts += site_surround_parts(parts)                    # lawn at street level round the plot, soil fill below it (user)
+        parts += entrance_path_parts()                         # path to the main entrance, as in the user's image
         parts += ramp_fill_parts()                             # the ramp to the basement sits on solid reinforced concrete (user)
         land_q["fence_m"] = round(land_q.get("fence_m", 0.0) + ax_fence, 3)
     else:
