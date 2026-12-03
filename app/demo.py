@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 118
+DEMO_REV = 121
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -146,19 +146,21 @@ def _elevator_stop(x0, y0, x1, y1, z, z_top) -> dict[str, tuple[str, list, dict]
         b_.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, (0, 1, 0)))
         b_.apply_translation((cx1 - t - 0.016, cy0 + 0.24, zb))
         buttons.append(b_)
-    # landing: the front wall of the shaft with the door opening (1.00 x 2.15), the stainless frame and the two landing doors
-    wall = [B(x0, y0 - 0.10, z, xm - 0.50, y0, z_top), B(xm + 0.50, y0 - 0.10, z, x1, y0, z_top), B(xm - 0.50, y0 - 0.10, z + 2.15, xm + 0.50, y0, z_top)]
-    frame = [B(xm - 0.55, y0 - 0.12, z, xm - 0.45, y0 - 0.10, z + 2.20), B(xm + 0.45, y0 - 0.12, z, xm + 0.55, y0 - 0.10, z + 2.20),
-             B(xm - 0.55, y0 - 0.12, z + 2.10, xm + 0.55, y0 - 0.10, z + 2.20), B(xm - 0.50, y0 - 0.10, z - 0.01, xm + 0.50, y0 + 0.06, z + 0.004)]
+    # landing: the front wall of the shaft with the door opening (1.00 x 2.15), flush with the corridor walls on both sides of the
+    # shaft (24 cm), the stainless frame and the two landing doors
+    yf = y0 - 0.24
+    wall = [B(x0, yf, z, xm - 0.50, y0, z_top), B(xm + 0.50, yf, z, x1, y0, z_top), B(xm - 0.50, yf, z + 2.15, xm + 0.50, y0, z_top)]
+    frame = [B(xm - 0.55, yf - 0.02, z, xm - 0.45, yf, z + 2.20), B(xm + 0.45, yf - 0.02, z, xm + 0.55, yf, z + 2.20),
+             B(xm - 0.55, yf - 0.02, z + 2.10, xm + 0.55, yf, z + 2.20), B(xm - 0.50, yf, z - 0.01, xm + 0.50, y0 + 0.06, z + 0.004)]
     doors_l = [B(xm - 0.45, y0 - 0.06, z + 0.004, xm - 0.002, y0 - 0.03, z + 2.10), B(xm + 0.002, y0 - 0.06, z + 0.004, xm + 0.45, y0 - 0.03, z + 2.10)]
-    call = [B(xm + 0.68, y0 - 0.115, z + 1.00, xm + 0.78, y0 - 0.10, z + 1.22)]
+    call = [B(xm + 0.58, yf - 0.015, z + 1.00, xm + 0.66, yf, z + 1.22)]
     call_btn = []
     for zb in (z + 1.06, z + 1.16):
         b_ = trimesh.creation.cylinder(radius=0.018, height=0.008, sections=12)
         b_.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, (1, 0, 0)))
-        b_.apply_translation((xm + 0.73, y0 - 0.118, zb))
+        b_.apply_translation((xm + 0.62, yf - 0.018, zb))
         call_btn.append(b_)
-    display = [B(xm - 0.15, y0 - 0.125, z + 2.24, xm + 0.15, y0 - 0.10, z + 2.34)]
+    display = [B(xm - 0.15, yf - 0.025, z + 2.24, xm + 0.15, yf, z + 2.34)]
     vis = {"landscape": "visual", "measure": "count"}
     return {
         "Elevator car panels": ("#b9bec3", steel + doors_car + cop, {}),
@@ -2586,6 +2588,85 @@ def _plan_section(mesh: trimesh.Trimesh, z: float):
         return None
 
 
+def _trim_walls_at_columns(parts: list[dict], skin: float = 0.02) -> None:
+    """Masonry cannot pass through a column or an RC wall (user): every brick wall (partitions and external walls) is cut back to
+    the faces of the columns, RC walls and stairwell / lift walls of its storey, using their real section (L / T / Π). External walls
+    keep only their outer plaster skin (`skin`) across the column, as built (render and insulation run over the frame), so the
+    facade does not change. Box-shaped wall pieces are cut in plan; pieces of other shapes are left as they are."""
+    from shapely.geometry import box as _b
+    for st in STOREY_ORDER:
+        rc = []                                               # (plan section, z0, z1)
+        for p_ in parts:
+            lay, nm = p_["layer"], p_["name"]
+            is_rc = lay == f"column_{st}" or (lay in (f"stair_{st}", f"wall_{st}", f"retwall_{st}") and
+                                               (p_["props"].get("material") == "concrete" or nm.startswith(("Stairwell wall", "RC wall", "Retaining wall"))))
+            if lay == f"retwall_{st}" and not nm.startswith("Retaining wall"):
+                is_rc = False
+            if not is_rc:
+                continue
+            for c in p_["mesh"].split(only_watertight=False):
+                b = c.bounds
+                if b[1][2] - b[0][2] < 0.5:
+                    continue
+                g = _plan_section(c, (b[0][2] + b[1][2]) / 2)
+                if g is None:
+                    g = _b(b[0][0], b[0][1], b[1][0], b[1][1])
+                rc.append((g, b[0][2], b[1][2]))
+        if not rc:
+            continue
+        foot = _poly(G[st])
+        outer = foot.boundary.buffer(skin, cap_style=3, join_style=2).union(sbox(-50, -50, 80, 80).difference(foot))
+        for p_ in parts:
+            lay, nm = p_["layer"], p_["name"]
+            masonry = lay == f"intwall_{st}" or (lay in (f"wall_{st}", f"retwall_{st}") and not nm.startswith(("RC wall", "Retaining wall"))
+                                                   and p_["props"].get("material") != "concrete")
+            if not masonry:
+                continue
+            external = lay != f"intwall_{st}"
+            new, cut = [], 0
+            for c in p_["mesh"].split(only_watertight=False):
+                b = c.bounds
+                rect = _b(b[0][0], b[0][1], b[1][0], b[1][1])
+                is_box = len(c.vertices) <= 8 or (c.is_watertight and abs(c.volume - rect.area * (b[1][2] - b[0][2])) < 0.02 * max(c.volume, 1e-6))
+                hit = [g for g, z0, z1 in rc if z0 < b[1][2] - 0.01 and z1 > b[0][2] + 0.01 and g.intersection(rect).area > 1e-5]
+                # a wall piece with openings is rectilinear (all faces axis-aligned): it is cut band by band in height
+                ortho = bool(len(c.face_normals)) and bool(np.all(np.isclose(np.abs(c.face_normals), 0, atol=1e-4) |
+                                                               np.isclose(np.abs(c.face_normals), 1, atol=1e-4)))
+                if not hit or not (is_box or ortho):
+                    new.append(c)
+                    continue
+                cutter = unary_union(hit)
+                if external:
+                    cutter = cutter.difference(outer)
+                if rect.intersection(cutter).area < 1e-5:
+                    new.append(c)
+                    continue
+                zs = sorted({round(float(v), 4) for v in c.vertices[:, 2]})
+                bands = [(b[0][2], b[1][2])] if is_box else list(zip(zs[:-1], zs[1:]))
+                pieces = []
+                for za, zb in bands:
+                    if zb - za < 1e-3:
+                        continue
+                    sec = rect if is_box else _plan_section(c, (za + zb) / 2)
+                    if sec is None:
+                        continue
+                    rest = sec.difference(cutter)
+                    for g in getattr(rest, "geoms", [rest]):
+                        if g.is_empty or g.area < 1e-5 or g.geom_type != "Polygon":
+                            continue
+                        for r in _rects_of(g):
+                            if (r[2] - r[0]) > 0.003 and (r[3] - r[1]) > 0.003:
+                                pieces.append(_box_mesh(r[0], r[1], za, r[2], r[3], zb))
+                if not pieces and not is_box:
+                    new.append(c)
+                    continue
+                cut += 1
+                new += pieces
+            if cut:
+                p_["mesh"] = trimesh.util.concatenate(new)
+                p_["props"]["cut_at_columns"] = cut
+
+
 def _seal_wall_slivers(parts: list[dict], gap: float = 0.06) -> None:
     """Small gaps (up to 2 x `gap`, i.e. 12 cm) left between a masonry wall (partition or external wall) and what it meets –
     another wall, a column or RC wall (its real section, L / T / Π included), a door frame, the masonry and lintel over a door, a
@@ -2652,6 +2733,7 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
     windows = json.loads((DATA / "windows.json").read_text(encoding="utf-8"))
     gantt = json.loads((DATA / "gantt.json").read_text(encoding="utf-8"))
     parts, meta3d = build_parts(members, windows)
+    _trim_walls_at_columns(parts)                              # masonry stops at the face of the columns / RC walls (user)
     _seal_wall_slivers(parts)                                  # partitions joined to everything they meet (user: no small gaps)
     land = landscape_parts()
     rp = real_parts()
