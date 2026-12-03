@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 114
+DEMO_REV = 115
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -119,6 +119,60 @@ PERMIT = {
 
 def _poly(rects):
     return unary_union([sbox(*r) for r in rects])
+
+
+def _elevator_stop(x0, y0, x1, y1, z, z_top) -> dict[str, tuple[str, list, dict]]:
+    """One stop of the lift in the clear shaft (x0, y0)–(x1, y1), the door on the y0 side, floor finish at z, slab soffit at z_top.
+    Returns the parts by material: name -> (colour, meshes, extra properties)."""
+    B = _box_mesh
+    xm = (x0 + x1) / 2
+    cx0, cy0, cx1, cy1 = x0 + 0.10, y0 + 0.12, x1 - 0.10, y1 - 0.10        # car outline (guide rails and clearances round it)
+    h, t = 2.25, 0.03
+    steel = [B(cx0, cy0, z, cx0 + t, cy1, z + h), B(cx1 - t, cy0, z, cx1, cy1, z + h), B(cx0, cy1 - t, z, cx1, cy1, z + h),    # sides, back
+             B(cx0, cy0, z, xm - 0.45, cy0 + t, z + h), B(xm + 0.45, cy0, z, cx1, cy0 + t, z + h), B(xm - 0.45, cy0, z + 2.05, xm + 0.45, cy0 + t, z + h),
+             B(cx0, cy0, z + h, cx1, cy1, z + h + 0.08)]                                                               # roof of the car
+    doors_car = [B(xm - 0.45, cy0 - 0.025, z, xm - 0.002, cy0, z + 2.05), B(xm + 0.002, cy0 - 0.025, z, xm + 0.45, cy0, z + 2.05)]
+    floor = [B(cx0, cy0, z - 0.12, cx1, cy1, z)]
+    mirror = [B(cx0 + 0.15, cy1 - t - 0.006, z + 0.95, cx1 - 0.15, cy1 - t, z + 2.05)]
+    rail = [trimesh.creation.cylinder(radius=0.02, segment=[(cx0 + 0.12, cy1 - 0.08, z + 0.90), (cx1 - 0.12, cy1 - 0.08, z + 0.90)], sections=10)]
+    for xb in (cx0 + 0.18, cx1 - 0.18):
+        rail.append(trimesh.creation.cylinder(radius=0.012, segment=[(xb, cy1 - 0.08, z + 0.90), (xb, cy1 - t, z + 0.90)], sections=8))
+    light = [B(cx0 + 0.20, cy0 + 0.25, z + h - 0.015, cx1 - 0.20, cy1 - 0.25, z + h)]
+    cop = [B(cx1 - t - 0.012, cy0 + 0.12, z + 0.85, cx1 - t, cy0 + 0.36, z + 1.55)]
+    buttons = []
+    for k in range(5):                                                         # -1, 0, 1, 2 and alarm
+        zb = z + 0.95 + k * 0.11
+        b_ = trimesh.creation.cylinder(radius=0.016, height=0.008, sections=12)
+        b_.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, (0, 1, 0)))
+        b_.apply_translation((cx1 - t - 0.016, cy0 + 0.24, zb))
+        buttons.append(b_)
+    # landing: the front wall of the shaft with the door opening (1.00 x 2.15), the stainless frame and the two landing doors
+    wall = [B(x0, y0 - 0.10, z, xm - 0.50, y0, z_top), B(xm + 0.50, y0 - 0.10, z, x1, y0, z_top), B(xm - 0.50, y0 - 0.10, z + 2.15, xm + 0.50, y0, z_top)]
+    frame = [B(xm - 0.55, y0 - 0.12, z, xm - 0.45, y0 - 0.10, z + 2.20), B(xm + 0.45, y0 - 0.12, z, xm + 0.55, y0 - 0.10, z + 2.20),
+             B(xm - 0.55, y0 - 0.12, z + 2.10, xm + 0.55, y0 - 0.10, z + 2.20), B(xm - 0.50, y0 - 0.10, z - 0.01, xm + 0.50, y0 + 0.06, z + 0.004)]
+    doors_l = [B(xm - 0.45, y0 - 0.06, z + 0.004, xm - 0.002, y0 - 0.03, z + 2.10), B(xm + 0.002, y0 - 0.06, z + 0.004, xm + 0.45, y0 - 0.03, z + 2.10)]
+    call = [B(xm + 0.68, y0 - 0.115, z + 1.00, xm + 0.78, y0 - 0.10, z + 1.22)]
+    call_btn = []
+    for zb in (z + 1.06, z + 1.16):
+        b_ = trimesh.creation.cylinder(radius=0.018, height=0.008, sections=12)
+        b_.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, (1, 0, 0)))
+        b_.apply_translation((xm + 0.73, y0 - 0.118, zb))
+        call_btn.append(b_)
+    display = [B(xm - 0.15, y0 - 0.125, z + 2.24, xm + 0.15, y0 - 0.10, z + 2.34)]
+    vis = {"landscape": "visual", "measure": "count"}
+    return {
+        "Elevator car panels": ("#b9bec3", steel + doors_car + cop, {}),
+        "Elevator car floor": ("#3b3d40", floor, vis),
+        "Elevator car mirror": ("#dfe7ec", mirror, vis),
+        "Elevator car handrail": ("#d7dbde", rail, vis),
+        "Elevator car ceiling light": ("#fff8e6", light, dict(vis, light="lift")),
+        "Elevator car buttons": ("#f0c24b", buttons, vis),
+        "Lift shaft front wall": ("#efebe4", wall, {}),
+        "Lift landing frame": ("#c9ced2", frame, vis),
+        "Lift landing door": ("#b7bfc6", doors_l, {}),
+        "Lift call button": ("#2b2e31", call + display, vis),
+        "Lift call button light": ("#7fd36b", call_btn, vis),
+    }
 
 
 def _box_mesh(x0, y0, z0, x1, y1, z1) -> trimesh.Trimesh:
@@ -562,15 +616,17 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         add(f"Stair landing {st}", f"stair_{st}", land)
         add(f"Stair flight {st} B", f"stair_{st}", fb)
     x0, y0, x1, y1 = LIFT_SHAFT
-    # the car rests at the main entrance level (ground floor); the shaft runs from the basement pit to the second floor
-    add("Elevator car", "furniture_lift", _box_mesh(x0 + 0.10, y0 + 0.12, L["ground"] + 0.02, x1 - 0.10, y1 - 0.10, L["ground"] + 2.30),
-        lift=True, color="#8e99a3")
+    # elevator at every stop (user): the shaft runs from the basement pit to the second floor, a stop on each of these floors; at each
+    # stop a full car (stainless panels, mirror, handrail, ceiling light, car operating panel, closed telescopic doors) and the landing
+    # (shaft front wall with the door opening, stainless frame, landing doors, call button, floor indicator)
     xm = (x0 + x1) / 2
     for st in STOREY_ORDER:
         z = L[st]
         if st == "attic" or z >= L["roof"]:
             continue
-        add(f"Lift landing door {st}", "furniture_liftdoor", _box_mesh(xm - 0.45, y0 - 0.03, z, xm + 0.45, y0 + 0.03, z + 2.05), lift=True, color="#b7bfc6")
+        for nm_, (col_, meshes_, extra_) in _elevator_stop(x0, y0, x1, y1, z, L[STOREY_ORDER[STOREY_ORDER.index(st) + 1]] - SLAB_T).items():
+            add(f"{nm_} {st}", "furniture_lift" if nm_.startswith("Elevator") else "furniture_liftdoor", trimesh.util.concatenate(meshes_),
+                lift=True, color=col_, **extra_)
     # --- facade finishes of the Rhino model (renders): timber cladding of the stairwell front, eaves band with timber louvres
     zt, z_e = L["attic"], L["attic"] + ROOF_BACK_Z - 0.40       # canopy flush with the top of the attic box
     # the timber panel between the two glass strips of the stairwell front (y 8.00–8.20 of A.03/A.04), from the 1st-floor slab up to
