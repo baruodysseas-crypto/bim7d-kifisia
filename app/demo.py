@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 143
+DEMO_REV = 144
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -2969,6 +2969,44 @@ def _seal_wall_slivers(parts: list[dict], gap: float = 0.06) -> None:
             p_["props"]["sealed_gaps"] = p_["props"].get("sealed_gaps", 0) + len(ms)
 
 
+def _add_furniture(parts: list[dict]) -> None:
+    """Furniture of the flats (rooms from the furniture layer of the plans) and of the balconies / terraces (on their free area)."""
+    from app import furniture
+    free, foot = {}, {}
+    for st in ("first", "second", "attic"):
+        z = LEVELS[st]
+        regs = []
+        for p_ in parts:
+            if p_["name"].startswith(f"Floor finish balcony {st}"):
+                m = p_["mesh"]
+                g = _plan_section(m, m.bounds[1][2] - 0.001)
+                if g is not None:
+                    regs.append(g)
+        if not regs:
+            continue
+        F = _poly(G[st])
+        R = unary_union(regs).difference(F.buffer(0.12, join_style=2))
+        obs = []
+        for p_ in parts:
+            if p_["layer"].startswith(("furniture", "site", "excavation", "land_site")) or p_["name"].startswith("Floor finish"):
+                continue
+            b = p_["mesh"].bounds
+            if b[1][2] < z + 0.2 or b[0][2] > z + 1.0 or not sbox(b[0][0], b[0][1], b[1][0], b[1][1]).intersects(R):
+                continue
+            for c in p_["mesh"].split(only_watertight=False):
+                bb = c.bounds
+                if bb[1][2] > z + 0.2 and bb[0][2] < z + 1.0:
+                    obs.append(sbox(bb[0][0], bb[0][1], bb[1][0], bb[1][1]))
+        fr = R.difference(unary_union(obs).buffer(0.15, join_style=2)) if obs else R
+        free[st] = [g for g in getattr(fr, "geoms", [fr]) if g.geom_type == "Polygon" and g.area > 1.0]
+        foot[st] = F
+
+    def add(name, layer, mesh, **props):
+        parts.append({"name": name, "layer": layer, "mesh": mesh, "props": props})
+
+    furniture.build(add, LEVELS, free, foot)
+
+
 def display_meshes(elements: list[dict], meshes: dict) -> dict:
     """Meshes for the 3D view. A wall element is built from many boxes (around the openings, cut at the columns, the sealed slits);
     on screen their touching faces showed as thin lines and the wall looked like a stack of blocks (user). For the view the pieces
@@ -3045,6 +3083,7 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
         if pt["layer"].startswith("door_") and "tex" not in pt["props"]:
             dark = any(k in pt["name"].lower() for k in ("entrance", "garage", "external"))
             pt["props"].update(tex="veneer_dark" if dark else "veneer_warm", tex_m=1.2)
+    _add_furniture(parts)                                      # furniture inside and on the balconies (user; visual only)
     layer_map = {"foundation": "footing", "retwall_basement": "wall", "excavation": "site"}
     for pt in parts:
         for pre, kd in (("lintel_", "beam"), ("window_", "window"), ("door_", "door"), ("intwall_", "wall"), ("furniture_", "furniture")):
