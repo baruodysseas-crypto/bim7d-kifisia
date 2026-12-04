@@ -114,8 +114,15 @@ def run(verbose: bool = True) -> list[dict]:
         e = els[eid]
         if e["kind"] != "wall" or not e["name"].startswith("External wall") or e["storey"] in (None,) or "attic" in e["name"]:
             continue
-        zt = m.bounds[1][2]
-        V = m.vertices[m.vertices[:, 2] > zt - 0.01]
+        # the masonry only (inside the outline): the external insulation outside it runs on over the slab edge
+        from shapely.geometry import Point as _Pt
+        from app import demo as _demo
+        foot_ = _demo._poly(_demo.G[e["name"].split()[-1]]).buffer(-0.005, join_style=2)
+        Vm = np.array([v for v in m.vertices if foot_.contains(_Pt(v[0], v[1]))])
+        if not len(Vm):
+            continue
+        zt = Vm[:, 2].max()
+        V = Vm[Vm[:, 2] > zt - 0.01]
         step = max(1, len(V) // 20)
         for v in V[::step]:
             if not _near(big, owner, (v[0], v[1], zt + 0.03), 0.04, exclude=i, kinds={"slab", "beam", "roof", "column"}, ids=ids, els=els):

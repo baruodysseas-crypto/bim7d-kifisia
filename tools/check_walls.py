@@ -58,12 +58,13 @@ def main() -> int:
             sl = allu.buffer(GAP, join_style=2, cap_style=3).buffer(-GAP, join_style=2, cap_style=3).difference(allu)
             wu = unary_union(walls)
             gaps = [g for g in getattr(sl, "geoms", [sl]) if g.area > 2e-4 and g.distance(wu) < 0.005
-                    and min(g.bounds[2] - g.bounds[0], g.bounds[3] - g.bounds[1]) > 0.004]
+                    and min(g.bounds[2] - g.bounds[0], g.bounds[3] - g.bounds[1]) > 0.004
+                    and 2 * g.area / g.length > 0.002]                # not a hairline (rounding of a few tenths of a mm)
             if ov or gaps:
                 bad += len(ov) + len(gaps)
                 print(f"{key} +{h:.2f} m: {len(ov)} wall(s) into the frame, {len(gaps)} gap(s)")
                 for g in ov + gaps:
-                    print("   ", tuple(round(v, 2) for v in g.bounds))
+                    print("   ", tuple(round(v, 2) for v in g.bounds), round(g.area, 5))
     print("walls vs frame:", "OK" if not bad else f"{bad} finding(s)")
     return 1 if bad else 0
 

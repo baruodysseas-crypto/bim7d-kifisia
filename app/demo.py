@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 137
+DEMO_REV = 138
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -487,7 +487,10 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
         # external walls (masonry + 10 cm insulation) or retaining walls in the basement; the openings of the plans are cut into them
         # basement: reinforced-concrete walls (τοιχεία) 25 cm up to the slab; upper floors: brick infill up to the beams
         wall_h = (KNEE if st == "attic" else (z_next - z_floor - SLAB_T))
-        wall_t = 0.25 if st == "basement" else 0.30
+        # masonry 25 cm inside the outline as on the walls drawing (layer 0), with the 10 cm external insulation outside it
+        # (layer ΘΕΡΜΟΠΡΟΣΟΨΗ); no insulation inside the outline
+        wall_t = 0.25
+        insul_t = 0.0 if st == "basement" else ETICS_T
         total_len = 0.0
         ext_ops = [o for o in OPENINGS["ext"] if o["storey"] == st]
         placed: set[int] = set()
@@ -508,7 +511,14 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
                 for (m, *_r) in asm["lintels"] + asm["glazing"]:
                     m.apply_transform(mv)
             else:
-                asm = _wall_assembly(a, b, st_poly, z_floor, wall_h, wall_t, ext_ops, placed, None)
+                skip = []
+                if st == "attic" and abs(a[0] - b[0]) < 1e-6 and round(a[0], 2) in (7.25, 11.05):
+                    # the attic walls on the stairwell (closed up to its roof, A.05): inside the building, no insulation (drawing)
+                    ys_ = (CORE_FRONT_Y - CORE_FRONT_T, 13.10)
+                    u_ = sorted(((y_ - a[1]) * (1 if b[1] > a[1] else -1)) for y_ in ys_)
+                    skip = [(u_[0], u_[1])]
+                asm = _wall_assembly(a, b, st_poly, z_floor, wall_h, wall_t, ext_ops, placed, None, insul=insul_t, insul_skip=skip,
+                                     insul_up=0.0 if st == "attic" else SLAB_T)     # over the slab edge up to the next floor
             add(f"{nm} {st}", f"{'retwall' if st == 'basement' else 'wall'}_{st}", asm["wall"])
             for (m, nme, lay, props) in asm["lintels"] + asm["glazing"]:
                 add(nme, lay.replace("@", st), m, **props)
@@ -595,11 +605,11 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     zp = L["attic"] + ROOF_BACK_Z
     for (x0, y0, x1, y1) in G["attic"]:
         xm = (x0 + x1) / 2
-        xi0, xi1 = x0 + 0.30, x1 - 0.30
+        xi0, xi1 = x0 + 0.25, x1 - 0.25                               # inner face of the 25 cm masonry
         half = xm - xi0
         ze = zp - 0.10
         slope = math.hypot(half, z_r - ze)
-        add("Roof flat slab attic", "slab_attic", _box_mesh(xi0, y0 + 0.30, zp - 0.35, xi1, y1 - 0.30, zp - 0.15), color="#efebe4")
+        add("Roof flat slab attic", "slab_attic", _box_mesh(xi0, y0 + 0.25, zp - 0.35, xi1, y1 - 0.25, zp - 0.15), color="#efebe4")
         # ring beams of the roof (user: the roofs must bear on the frame, not on the masonry): 25/30 under the flat roof slab along
         # the four sides of the attic box, inside the wall thickness, from column to column; a side already carried by a frame beam
         # at that level is not doubled
@@ -662,7 +672,8 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
     add("Stairwell wall front attic", "wall_attic", trimesh.util.concatenate([_box_mesh(7.25, 8.00, za - SLAB_T, 8.25, 8.20, zr - SLAB_T),
         _box_mesh(10.05, 8.00, za - SLAB_T, 11.05, 8.20, zr - SLAB_T), _box_mesh(8.25, 8.00, za - SLAB_T, 10.05, 8.20, za + 0.10)]))
     add("Window stairwell attic", "window_attic", _box_mesh(8.25, 8.07, za + 0.10, 10.05, 8.13, zr - SLAB_T - 0.10), color="#9fc3d6")
-    add("Stairwell wall back attic", "wall_attic", _box_mesh(7.25, 12.85, za - SLAB_T, 11.05, 13.10, zr - SLAB_T))
+    add("Stairwell wall back attic", "wall_attic", trimesh.util.concatenate([_box_mesh(7.25, 12.85, za - SLAB_T, 11.05, 13.10, zr - SLAB_T),
+        _box_mesh(7.25, 13.10, za - SLAB_T, 11.05, 13.10 + ETICS_T, zr - SLAB_T)]))     # with its external insulation (drawing)
     add("Roof slab stairwell", "slab_attic", _box_mesh(7.00, 8.00, zr - SLAB_T, 11.30, 13.10, zr), color="#efebe4")
     # the Π of the lift (K15) is closed on the stair side up to the roof as on A.05 (the attic formwork sheet shows its Γ only)
     add("RC wall lift shaft attic", "wall_attic", _box_mesh(9.405, 11.142, za - SLAB_T, 9.654, 12.841, zr - SLAB_T), source="Α.05")
@@ -895,6 +906,7 @@ def _private_stair(z0, z1, side):
 
 
 CORE_ATTIC = (7.25, 8.15, 11.05, 13.10)
+ETICS_T = 0.10                                               # external insulation of the walls (outside the outline)
 CORE_FRONT_Y, CORE_FRONT_T = 8.15, 0.15                     # 1st / 2nd floor stairwell front: wall y 8.00–8.15 (walls drawing)                      # stairwell above the 2nd floor (no attic floor there)
 CORE_ROOF_DZ = 1.05                                          # its roof: +11.35 of the drawings = attic floor (+10.30) + 1.05
 ATTIC_UP_X, ATTIC_DN_X = (6.20, 7.00), (5.30, 6.20)       # internal stairs of the 2nd-floor flats up to the attic (Αρχιτεκτονικα.dxf)
@@ -1315,7 +1327,8 @@ def _main_door_mesh(a, d, n, u0, u1, zb, zt, v_c: float = 0.15) -> trimesh.Trime
     return trimesh.util.concatenate(ms)
 
 
-def _wall_assembly(a, b, poly, z0, wall_h, t, ops, placed, top_fn=None) -> dict[str, Any]:
+def _wall_assembly(a, b, poly, z0, wall_h, t, ops, placed, top_fn=None, insul: float = 0.0, insul_up: float = 0.0,
+                   insul_skip=()) -> dict[str, Any]:
     """External wall segment a-b with its openings cut out: wall mesh (net), lintels and glazing elements."""
     ln, d, n = _seg_frame(a, b, poly)
     top = top_fn and (lambda u: top_fn(a[0] + d[0] * u)) or (lambda u: z0 + wall_h)
@@ -1391,6 +1404,18 @@ def _wall_assembly(a, b, poly, z0, wall_h, t, ops, placed, top_fn=None) -> dict[
         # one solid per wall: the elevation (rectangle minus the openings) extruded through the wall, so the facade is one
         # continuous surface without joints between pieces
         meshes.append(_grid_wall(a, d, n, ln, z0, z0 + wall_h, t, holes))
+        if insul > 0:
+            # external insulation (ΘΕΡΜΟΠΡΟΣΟΨΗ of the walls drawing): outside the masonry, over the columns as well, with the same
+            # openings; at an outer corner it runs on to close the corner
+            def outer_corner(p_, sgn):
+                q = Point(p_[0] + sgn * d[0] * 0.05 - n[0] * 0.05, p_[1] + sgn * d[1] * 0.05 - n[1] * 0.05)
+                return not poly.buffer(0.01, join_style=2).contains(q)
+            e0 = insul if outer_corner(a, -1) else 0.0
+            e1 = insul if outer_corner(b, 1) else 0.0
+            ai = (a[0] - n[0] * insul - d[0] * e0, a[1] - n[1] * insul - d[1] * e0)
+            zt_i = z0 + wall_h + insul_up
+            ih = [(h[0] + e0, h[1] + e0, h[2], h[3]) for h in holes] + [(k0 + e0, k1 + e0, z0 - 1.0, zt_i + 1.0) for k0, k1 in insul_skip]
+            meshes.append(_grid_wall(ai, d, n, ln + e0 + e1, z0, zt_i, insul, ih))
         return {"wall": trimesh.util.concatenate(meshes), "lintels": lintels, "glazing": glazing}
     for (ua, ub, zl, ta, tb) in _wall_pieces(ln, z0, top, holes):
         if abs(ta - tb) < 1e-6:
@@ -1419,7 +1444,7 @@ def _joined_partitions(st: str, rects: list, reach: float = 0.35) -> list[tuple[
     Each free end is extended along the wall axis, up to `reach`, until it touches the next element, so that all walls join."""
     from shapely.geometry import box as _b
     foot = _poly(G[st])
-    t_ext = 0.25 if st == "basement" else 0.30
+    t_ext = 0.25
     obst = [foot.difference(foot.buffer(-t_ext, join_style=2))]                     # inner band of the external walls
     FR = _frame()
     if FR and st in FR["levels"]:
@@ -1593,11 +1618,11 @@ def _uncovered_outer_walls(st: str, pw: list, partitions: list) -> list[tuple]:
     masonry. Openings of the external walls count as covered (the band of the external wall is used, not its mesh)."""
     from shapely.geometry import box as _b
     foot = _poly(G[st])
-    t_ext = 0.25 if st == "basement" else 0.30
+    t_ext = 0.25
     cover = [foot.difference(foot.buffer(-t_ext, join_style=2))] + [_b(*r) for r in partitions]
     if st in ("first", "second"):
         cover.append(_b(7.25, CORE_FRONT_Y - CORE_FRONT_T - 0.05, 11.05, CORE_FRONT_Y))     # the stairwell front (see above)
-        cover = [c.difference(_b(6.95, CORE_FRONT_Y, 11.35, CORE_FRONT_Y + 0.30)) if i == 0 else c for i, c in enumerate(cover)]
+        cover = [c.difference(_b(6.95, CORE_FRONT_Y, 11.35, CORE_FRONT_Y + 0.25)) if i == 0 else c for i, c in enumerate(cover)]
     FR = _frame()
     if FR and st in FR["levels"]:
         cover += [_clean_poly(c["poly"]) for c in FR["levels"][st]["columns"]]
@@ -2772,9 +2797,9 @@ def _plan_section(mesh: trimesh.Trimesh, z: float):
 
 def _trim_walls_at_columns(parts: list[dict], skin: float = 0.02) -> None:
     """Masonry cannot pass through a column or an RC wall (user): every brick wall (partitions and external walls) is cut back to
-    the faces of the columns, RC walls and stairwell / lift walls of its storey, using their real section (L / T / Π). External walls
-    keep only their outer plaster skin (`skin`) across the column, as built (render and insulation run over the frame), so the
-    facade does not change. Box-shaped wall pieces are cut in plan; pieces of other shapes are left as they are."""
+    the faces of the columns, RC walls and stairwell / lift walls of its storey, using their real section (L / T / Π). Of the
+    external walls only the masonry inside the outline is cut (the external insulation outside it runs over the frame; `skin` keeps
+    an outer strip of the masonry if wanted). Box-shaped wall pieces are cut in plan; pieces of other shapes are left as they are."""
     from shapely.geometry import box as _b
     for st in STOREY_ORDER:
         rc = []                                               # (plan section, z0, z1)
@@ -2797,7 +2822,7 @@ def _trim_walls_at_columns(parts: list[dict], skin: float = 0.02) -> None:
         if not rc:
             continue
         foot = _poly(G[st])
-        outer = foot.boundary.buffer(skin, cap_style=3, join_style=2).union(sbox(-50, -50, 80, 80).difference(foot))
+        outer = (foot.boundary.buffer(skin, cap_style=3, join_style=2) if skin > 0 else Polygon()).union(sbox(-50, -50, 80, 80).difference(foot))
         for p_ in parts:
             lay, nm = p_["layer"], p_["name"]
             masonry = lay == f"intwall_{st}" or (lay in (f"wall_{st}", f"retwall_{st}") and not nm.startswith(("RC wall", "Retaining wall"))
@@ -2929,8 +2954,9 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
     windows = json.loads((DATA / "windows.json").read_text(encoding="utf-8"))
     gantt = json.loads((DATA / "gantt.json").read_text(encoding="utf-8"))
     parts, meta3d = build_parts(members, windows)
-    _trim_walls_at_columns(parts)                              # masonry stops at the face of the columns / RC walls (user)
+    _trim_walls_at_columns(parts, skin=0.0)                    # masonry stops at the face of the columns / RC walls (user)
     _seal_wall_slivers(parts)                                  # partitions joined to everything they meet (user: no small gaps)
+    _seal_wall_slivers(parts)                                  # again: a slit next to a fill of the first pass
     land = landscape_parts()
     rp = real_parts()
     land_q = landscape_quantities(land)
