@@ -281,6 +281,18 @@ def model_ifc(pid: str, lang: str = "el") -> Response:
     return FileResponse(out, media_type="application/x-step", filename=f"{pid}_IFC4.ifc")
 
 
+@app.get("/api/projects/{pid}/cobie.xlsx")
+def cobie_xlsx(pid: str, lang: str = "el") -> Response:
+    """COBie 2.4 handover workbook (spaces, zones, types, components, systems, jobs, resources, impacts, documents, attributes)."""
+    from . import cobie
+    p = get_project(pid)
+    ps = store.price_state()
+    data = analysis.everything(p, ps)
+    xlsx = cobie.build(p, data["cost"], data["schedule"], data, lang=lang)
+    return Response(xlsx, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{pid}_COBie_{lang}.xlsx"'})
+
+
 @app.get("/api/projects/{pid}/skeleton")
 def skeleton_info(pid: str) -> dict[str, Any]:
     get_project(pid)

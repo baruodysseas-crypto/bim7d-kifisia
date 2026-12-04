@@ -129,10 +129,11 @@ def _life(items: list[str], comps: list[dict]) -> dict[str, Any]:
     return out
 
 
-def owners(project: dict) -> dict[str, tuple[str, str]]:
+def owner_ids(project: dict) -> dict[str, tuple[str, list[str]]]:
     """Ownership of every element (Greek horizontal property): frame, facades, roof, stairs, basement and site are common parts;
     windows, doors, internal walls, balcony railings, planters and furniture belong to the apartment they are in (by storey and side);
-    open-space elements of an exclusive use (ΑΧ) carry its holder."""
+    open-space elements of an exclusive use (ΑΧ) carry its holder. Returns {element id: (kind, ids)} with kind
+    "common" (ids []), "apartment" (ids of apartments) or "exclusive" ([ΑΧ id, holder apartment id])."""
     els = project["elements"]
     st_key = {s["id"]: s["key"] for s in project.get("storeys") or []}
     fx = [e["bbox"] for e in els if e["kind"] == "footing" and e.get("bbox")]
@@ -142,36 +143,63 @@ def owners(project: dict) -> dict[str, tuple[str, str]]:
     for e in els:
         if e["kind"] == "stair" and "Δ4" in e.get("name", "") and e.get("bbox"):
             d4_west = (e["bbox"][0] + e["bbox"][3]) / 2 < xc
-    apts = {a["id"]: a for a in project.get("apartments") or []}
-    name = lambda i: (apts.get(i, {}).get("name_el", i), apts.get(i, {}).get("name_en", i))
     by_storey = {"ground": ("D1", "D2"), "first": ("D3", "D3"), "second": ("D4", "D5") if d4_west else ("D5", "D4"),
                  "attic": ("D4", "D5") if d4_west else ("D5", "D4")}
     private = {"window", "door", "railing", "pergola", "furniture"}
-    out: dict[str, tuple[str, str]] = {}
+    out: dict[str, tuple[str, list[str]]] = {}
     for e in els:
         pr = e.get("props") or {}
         nm = e.get("name", "").lower()
         if pr.get("owner"):
-            o = str(pr["owner"]).replace("D", "Δ")
-            out[e["id"]] = (f"Αποκλειστική χρήση {pr.get('exclusive_use', '')} – {o}", f"Exclusive use {pr.get('exclusive_use', '')} – {pr['owner']}")
+            out[e["id"]] = ("exclusive", [str(pr.get("exclusive_use", "")), str(pr["owner"])])
             continue
         key = st_key.get(e.get("storey"))
         is_private = e["kind"] in private or (e["kind"] == "wall" and "internal" in nm) or (e["kind"] == "stair" and "private" in nm)
-        if not is_private or key not in by_storey or "entrance door (timber)" in nm or "garage" in nm:
-            out[e["id"]] = OWN_COMMON
+        if not is_private or key not in by_storey or "entrance door (timber)" in nm or "entrance side light" in nm or "garage" in nm:
+            out[e["id"]] = ("common", [])
             continue
         w, east = by_storey[key]
         b = e.get("bbox")
-        if w == east or not b:
-            ids = [w]
-        elif b[3] <= xc + 0.05:
+        if w == east or not b or b[3] <= xc + 0.05:
             ids = [w]
         elif b[0] >= xc - 0.05:
             ids = [east]
         else:
             ids = [w, east]
-        out[e["id"]] = (" / ".join(name(i)[0] for i in ids), " / ".join(name(i)[1] for i in ids))
+        out[e["id"]] = ("apartment", ids)
     return out
+
+
+def owners(project: dict) -> dict[str, tuple[str, str]]:
+    """Ownership label (el, en) of every element, see owner_ids."""
+    apts = {a["id"]: a for a in project.get("apartments") or []}
+    name = lambda i: (apts.get(i, {}).get("name_el", i), apts.get(i, {}).get("name_en", i))
+    out = {}
+    for eid, (kind, ids) in owner_ids(project).items():
+        if kind == "common":
+            out[eid] = OWN_COMMON
+        elif kind == "exclusive":
+            out[eid] = (f"Αποκλειστική χρήση {ids[0]} – {ids[1].replace('D', 'Δ')}", f"Exclusive use {ids[0]} – {ids[1]}")
+        else:
+            out[eid] = (" / ".join(name(i)[0] for i in ids), " / ".join(name(i)[1] for i in ids))
+    return out
+
+
+def element_guid(eid: str) -> str:
+    """Stable IFC GlobalId of an element (the same in every export, so that the COBie sheet links to the IFC)."""
+    return _compress(uuid.uuid5(uuid.NAMESPACE_URL, "bim7d-kifisia/" + eid).hex)
+
+
+_B64 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$"
+
+
+def _compress(g: str) -> str:
+    """128-bit hex -> 22-character IFC GlobalId (the same algorithm as ifcopenshell.guid.compress)."""
+    bs = [int(g[i:i + 2], 16) for i in range(0, 32, 2)]
+
+    def b64(v: int, n: int = 4) -> str:
+        return "".join(_B64[(v // 64 ** i) % 64] for i in range(n))[::-1]
+    return b64(bs[0], 2) + "".join(b64((bs[i] << 16) + (bs[i + 1] << 8) + bs[i + 2]) for i in range(1, 16, 3))
 
 
 def _guid() -> str:
@@ -281,6 +309,7 @@ def export(project: dict, glb: Path, out: Path, cost_res: dict, schedule_res: di
         except Exception:
             el = ifcopenshell.api.root.create_entity(f, ifc_class="IfcBuildingElementProxy", name=e.get("name") or e["id"])
         el.Tag = e["id"]
+        el.GlobalId = element_guid(e["id"])
         el.ObjectPlacement = f.createIfcLocalPlacement((storeys.get(e.get("storey")) or bldg).ObjectPlacement, origin)
         v, fc = geo[e["id"]]
         pts = f.createIfcCartesianPointList3D([tuple(map(float, p)) for p in v])

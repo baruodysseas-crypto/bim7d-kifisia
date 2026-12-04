@@ -1,5 +1,5 @@
 // 7D – facility and asset management: properties (table of shares), allocation of the running costs, asset register, maintenance calendar.
-import { S, T, api, h, fmt, eur, toast, chart, ax, canvasBox, kpi, numInput, spinner, PAL } from "./util.js";
+import { S, T, api, h, fmt, eur, toast, chart, ax, canvasBox, kpi, numInput, spinner, download, PAL } from "./util.js";
 
 const TYPE = { apartment: ["Διαμέρισμα", "Apartment"], storage: ["Αποθήκη", "Storage"], parking: ["Θέση στάθμευσης", "Parking space"], common: ["Κοινόχρηστο", "Common"] };
 const STOREY = { basement: ["Υπόγειο", "Basement"], ground: ["Ισόγειο", "Ground floor"], first: ["1ος όροφος", "1st floor"], second: ["2ος όροφος", "2nd floor"], attic: ["Σοφίτα", "Attic"], all: ["Όλο το κτίριο", "Whole building"] };
@@ -43,10 +43,25 @@ function exclusivePlan(ex) {
 }
 const L2 = (pair) => (pair ? pair[S.lang === "el" ? 0 : 1] : "");
 
+function cobieCard() {
+  const msg = h("span", { class: "small mutedt" });
+  const go = (lang) => async (ev) => {
+    ev.target.disabled = true; msg.replaceChildren(spinner(), " " + T("Δημιουργία COBie…", "Building COBie…"));
+    try { const r = await fetch(`/api/projects/${S.pid}/cobie.xlsx?lang=${lang}`); if (!r.ok) throw new Error(r.statusText); const b = await r.blob(); download(b, `${S.pid}_COBie_${lang}.xlsx`); msg.textContent = "✓ " + T("Το αρχείο κατέβηκε", "File downloaded"); }
+    catch (e) { msg.textContent = "✗ " + e.message; }
+    ev.target.disabled = false;
+  };
+  return h("div", { class: "card" }, h("h2", {}, T("Παράδοση δεδομένων διαχείρισης: COBie", "Facility-management handover: COBie")),
+    h("p", { class: "small" }, T("Το 7D παραδίδεται έξω από την εφαρμογή ως αρχείο Excel κατά το διεθνές πρότυπο COBie 2.4 (BS 1192-4:2014), που φορτώνεται σε σύστημα διαχείρισης εγκαταστάσεων (CAFM) ή το χρησιμοποιεί απευθείας ο διαχειριστής: όροφοι, χώροι (ιδιοκτησίες του πίνακα ποσοστών, κοινόχρηστα, αποκλειστικές χρήσεις), ζώνες χρήσης και ιδιοκτησίας, τύποι και εξοπλισμός με κόστος αντικατάστασης και διάρκεια ζωής, συστήματα, εργασίες συντήρησης με συχνότητα και συνεργείο, επιπτώσεις (κόστος, άνθρακας, κίνδυνοι), έγγραφα και χιλιοστά. Κάθε εξοπλισμός συνδέεται με το ίδιο στοιχείο της εξαγωγής IFC4 (IfcGlobalId).",
+      "7D is handed over outside the application as an Excel file to the international COBie 2.4 standard (BS 1192-4:2014), which loads into a facility-management (CAFM) system or is used directly by the building manager: floors, spaces (units of the table of shares, common parts, exclusive uses), use and ownership zones, types and equipment with replacement cost and service life, systems, maintenance jobs with frequency and trade, impacts (cost, carbon, risks), documents and shares. Every component links to the same element of the IFC4 export (IfcGlobalId).")),
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: go("el") }, "⬇ COBie (ελληνικά)"), h("button", { class: "btn", onclick: go("en") }, "⬇ COBie (English)"), msg));
+}
+
 export async function fmView(root) {
   root.append(h("h1", {}, T("Διαχείριση εγκαταστάσεων και περιουσιακών στοιχείων (7D)", "Facility and asset management (7D)")),
     h("p", { class: "lead" }, T("Οι ιδιοκτησίες του κτιρίου από τη σύσταση οριζόντιας ιδιοκτησίας (πίνακας ποσοστών), το μητρώο εγκαταστάσεων με τις περιοδικές εργασίες τους, το ημερολόγιο συντήρησης και ο επιμερισμός του κόστους λειτουργίας του 5D σε κάθε ιδιοκτησία: τα κοινόχρηστα με τα χιλιοστά κάθε στήλης του πίνακα, τα ιδιωτικά με το εμβαδόν κάθε διαμερίσματος.",
       "The properties of the building from the deed of horizontal ownership (table of shares), the asset register with its periodic tasks, the maintenance calendar and the allocation of the 5D running costs to each property: common costs by the shares of each column of the table, private costs by the area of each apartment.")));
+  root.append(cobieCard());
   const out = h("div", {}, spinner());
   root.append(out);
   let f;

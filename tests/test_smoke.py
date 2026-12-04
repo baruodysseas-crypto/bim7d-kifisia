@@ -640,3 +640,28 @@ def test_ifc4_export_with_lifecycle_properties(tmp_path):
     bl = sum(v for k, v in b["BIM7D_BuildingLevelCosts"].items() if k != "id")
     assert abs(tot + bl - b["BIM7D_Project"]["ConstructionCostNet_EUR"]) < 5
     assert {z.Name for z in f.by_type("IfcZone")} >= {"Common part", "Apartment D3"}
+
+
+def test_cobie_handover_workbook():
+    import io
+    from openpyxl import load_workbook
+    r = client.get(f"/api/projects/{PID}/cobie.xlsx?lang=en")
+    assert r.status_code == 200
+    wb = load_workbook(io.BytesIO(r.content), read_only=True)
+    for sh in ("Contact", "Facility", "Floor", "Space", "Zone", "Type", "Component", "System", "Job", "Resource", "Impact", "Document", "Attribute"):
+        assert sh in wb.sheetnames
+    rows = lambda sh: list(wb[sh].iter_rows(min_row=2, values_only=True))
+    spaces = {r[0] for r in rows("Space")}
+    types = {r[0] for r in rows("Type")}
+    comps = rows("Component")
+    assert len(spaces) >= 25 and len(comps) > 100
+    assert all(c[3] in types and all(s in spaces for s in c[4].split(",")) for c in comps)   # references resolve
+    zones = {r[0] for r in rows("Zone")}
+    assert "Ownership Δ1".replace("Δ", "D") in zones or any(z.startswith("Ownership") for z in zones)
+    jobs = rows("Job")
+    assert any("lift" in (j[5] or "").lower() and j[11] == 1 and j[12] == "month" for j in jobs)   # monthly lift maintenance
+    assert all(j[5] in types for j in jobs) and all(r in {x[0] for x in rows("Resource")} for r in {j[18] for j in jobs})
+    # the components of the model carry the IFC GlobalId of the same element in the IFC4 export
+    from app.ifc_export import element_guid
+    win = next(c for c in comps if c[7] == "IfcWindow")
+    assert win[8] == element_guid(win[12])

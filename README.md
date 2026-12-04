@@ -142,6 +142,24 @@ Charef κ.ά. (2018): 6D = βιωσιμότητα, 7D = διαχείριση ε�
 Ο κανόνας ιδιοκτησίας ακολουθεί τη διηρημένη ιδιοκτησία: φέρων οργανισμός, όψεις, δώμα, κλιμακοστάσιο, υπόγειο και ακάλυπτος
 είναι κοινόχρηστα· κουφώματα, εσωτερικοί τοίχοι, κάγκελα εξωστών, ζαρντινιέρες και έπιπλα ανήκουν στο διαμέρισμα όπου βρίσκονται.
 
+## Παράδοση δεδομένων διαχείρισης (COBie)
+
+Το 7D δεν μένει μέσα στην εφαρμογή: παραδίδεται ως Excel κατά το διεθνές πρότυπο **COBie 2.4** (BS 1192-4:2014), που φορτώνεται σε
+σύστημα διαχείρισης εγκαταστάσεων (CAFM) ή το χρησιμοποιεί απευθείας ο διαχειριστής της πολυκατοικίας
+(καρτέλα «7D Διαχείριση εγκαταστάσεων» → «COBie», ή `GET /api/projects/demo-kifisia/cobie.xlsx?lang=el|en`).
+
+| Φύλλο | Περιεχόμενο |
+|---|---|
+| Floor, Space | 5 στάθμες, δώμα, περιβάλλων χώρος· χώροι = οι ιδιοκτησίες του πίνακα ποσοστών (Δ1–Δ5, αποθήκες, θέσεις στάθμευσης), τα κοινόχρηστα κάθε ορόφου και οι αποκλειστικές χρήσεις ΑΧ1–ΑΧ6 |
+| Zone | ζώνες χρήσης και ζώνες ιδιοκτησίας (διαμέρισμα + οι αποκλειστικές του χρήσεις) |
+| Type, Component | κουφώματα (τύποι W του πίνακα κουφωμάτων, με U), πόρτες, κιγκλιδώματα, επενδύσεις, ζαρντινιέρες και τα συστήματα του κτιρίου (ανελκυστήρας, πυροπροστασία, θέρμανση-ψύξη, ύδρευση-αποχέτευση, ηλεκτρολογικά, δώμα, όψεις, φέρων οργανισμός)· κόστος αντικατάστασης, διάρκεια ζωής, ημερομηνία εγκατάστασης από το 4D, χώρος/ιδιοκτησία |
+| System | ομάδες εξοπλισμού ανά σύστημα |
+| Job, Resource | εργασίες συντήρησης με συχνότητα (νόμιμοι έλεγχοι ανελκυστήρα και πυροπροστασίας, ετήσιες επιθεωρήσεις, κύκλοι αντικατάστασης EN 15459 / ISO 15686) και το συνεργείο που τις κάνει |
+| Impact, Issue | κόστος κατασκευής και κύκλου ζωής, άνθρακας ανά στάδιο EN 15978, πρωτογενής ενέργεια, αναμενόμενη ετήσια ζημιά ανά κίνδυνο με τα μέτρα μείωσης |
+| Document, Attribute, Coordinate | άδεια, σχέδια, μελέτες, IFC, PDF· χιλιοστά κάθε ιδιοκτησίας, ιδιοκτησία και κόστος κάθε στοιχείου· θέση κάθε στοιχείου |
+
+Κάθε εξοπλισμός του Component έχει ως `ExtIdentifier` το **IfcGlobalId** του ίδιου στοιχείου στην εξαγωγή IFC4, άρα τα δύο αρχεία συνδέονται.
+
 ## Live δεδομένα
 
 Η εφαρμογή δεν βασίζεται μόνο σε σταθερές παραδοχές. Όταν ανοίγει, φέρνει αυτόματα δεδομένα από δημόσιες υπηρεσίες:
@@ -249,7 +267,7 @@ risks are treated as asset risk management under 7D (ISO 55000, ISO 31000).
 
 **Validation:** the tab "Validation ↔ studies" compares the model with the real documents of the permit (budget, works
 schedule, KENAK energy study) with the deviation %, and marks the values that the model takes from the study itself
-("same source"). Full references (APA 7): [References](#βιβλιογραφία-και-πρότυπα--references).
+("same source"). **COBie export:** the 7D data are handed over as a COBie 2.4 workbook (spaces, zones, types, components, systems, maintenance jobs, impacts, documents), linked to the IFC4 export through the IfcGlobalId. Full references (APA 7): [References](#βιβλιογραφία-και-πρότυπα--references).
 
 Run locally: `start.bat` (Windows) / `./start.sh`, or `docker compose up --build`, then open `http://localhost:8000`.
 Licence: GNU GPL v3.
@@ -264,6 +282,7 @@ Licence: GNU GPL v3.
 - Charef, R., Alaka, H., & Emmitt, S. (2018). Beyond the third dimension of BIM: A systematic review of literature and assessment of professional views. Journal of Building Engineering, 19, 242–257. <https://doi.org/10.1016/j.jobe.2018.04.028> — *ορισμός διαστάσεων 4D–7D / definition of the 4D–7D dimensions*
 - ISO. (2018). ISO 19650-1:2018 Organization and digitization of information about buildings and civil engineering works, including building information modelling (BIM) – Information management using building information modelling – Part 1: Concepts and principles. International Organization for Standardization. — *διαχείριση πληροφορίας BIM / BIM information management*
 - ISO. (2018). ISO 16739-1:2018 Industry Foundation Classes (IFC) for data sharing in the construction and facility management industries – Part 1: Data schema. International Organization for Standardization. — *IFC (ταξινόμηση στοιχείων) / IFC (element classes)*
+- BSI. (2014). BS 1192-4:2014 Collaborative production of information – Part 4: Fulfilling employer's information exchange requirements using COBie – Code of practice. British Standards Institution. — *παράδοση δεδομένων διαχείρισης COBie / COBie facility-management handover*
 
 ### 5D – Κόστος και κόστος κύκλου ζωής / 5D – Cost and life-cycle cost
 
