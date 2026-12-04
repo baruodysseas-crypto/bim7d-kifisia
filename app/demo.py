@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 142
+DEMO_REV = 143
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1619,7 +1619,10 @@ def _uncovered_outer_walls(st: str, pw: list, partitions: list) -> list[tuple]:
     from shapely.geometry import box as _b
     foot = _poly(G[st])
     t_ext = 0.25
-    cover = [foot.difference(foot.buffer(-t_ext, join_style=2))] + [_b(*r) for r in partitions]
+    # the external walls as built: one strip per facade segment, from end to end (at an inner corner the two strips do not meet,
+    # the corner square is left to the drawing – user: a wall was missing there)
+    strips = [LineString([a_, b_]).buffer(t_ext, cap_style=2, join_style=2).intersection(foot) for a_, b_ in _wall_segments(foot)]
+    cover = [unary_union(strips)] + [_b(*r) for r in partitions]
     if st in ("first", "second"):
         cover.append(_b(7.25, CORE_FRONT_Y - CORE_FRONT_T - 0.05, 11.05, CORE_FRONT_Y))     # the stairwell front (see above)
         cover = [c.difference(_b(6.95, CORE_FRONT_Y, 11.35, CORE_FRONT_Y + 0.25)) if i == 0 else c for i, c in enumerate(cover)]
