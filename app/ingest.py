@@ -33,6 +33,7 @@ _RULES: list[tuple[str, str]] = [
     ("railing", r"railing|balust|guard|κιγκλ|στηθα|ifcrailing"),
     ("window", r"window|glaz|glass|gyali|κουφ|παραθυρ|υαλ|γυαλ|ifcwindow|curtain"),
     ("door", r"door|πορτ|ifcdoor"),
+    ("wall", r"stairwell wall"),                                  # the walls round a stairwell are walls, not stairs
     ("stair", r"stair|σκαλ|κλιμακ|ifcstair"),
     ("pergola", r"pergola|louver|louvre|περγκ|περσιδ|shading"),
     ("fence", r"fence|gate|φραχ|περιφραξ|μάντρα|mantra"),
