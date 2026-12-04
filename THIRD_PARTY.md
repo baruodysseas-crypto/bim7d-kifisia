@@ -13,11 +13,14 @@
 | lxml | BSD-3-Clause | ανάγνωση XML |
 | Pillow | MIT-CMU (HPND) | εικόνες |
 | trimesh | MIT | 3D μοντέλο |
+| manifold3d | Apache-2.0 | ένωση των τμημάτων κάθε τοίχου στο 3D |
+| Rtree | MIT | χωρικός δείκτης για τις τομές του 3D |
 | ezdxf | MIT | ανάγνωση DXF |
 | **PyMuPDF / MuPDF** | **GNU AGPL-3.0** | ανάγνωση PDF σχεδίων και ξυλοτύπων |
 | ReportLab | BSD-3-Clause | δημιουργία PDF μελέτης |
 | matplotlib | Matplotlib License (PSF-based) | διαγράμματα PDF |
 | three.js | MIT | 3D προβολή στον browser |
+| three-gpu-pathtracer, three-mesh-bvh | MIT | φωτορεαλιστική λήψη (path tracing) στον browser |
 | Chart.js | MIT | διαγράμματα στον browser |
 | rhino3dm (προαιρετικό) | MIT | ανάγνωση .3dm |
 | ifcopenshell (προαιρετικό) | LGPL-3.0 | ανάγνωση .ifc |
