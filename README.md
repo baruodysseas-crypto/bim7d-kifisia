@@ -10,6 +10,8 @@
 
 ![Το ψηφιακό δίδυμο του κτιρίου](docs/img/model.png)
 
+*English summary [below](#english-summary).*
+
 ---
 
 ## Με λίγα λόγια
@@ -78,7 +80,8 @@ Charef κ.ά. (2018): 6D = βιωσιμότητα, 7D = διαχείριση ε�
   (`tools/check_walls.py`, `tools/check_gaps.py`, `tools/check_ground.py`).
 - **Λειτουργίες προβολής:** Υλικά, Σκελετός (μόνο τα φέροντα: θεμελίωση, κολώνες, δοκοί, τοιχεία, πλάκες, κλίμακες· με
   ή χωρίς πλάκες), Τύπος, Όροφος, 4D, Ζημιές· απομόνωση ορόφου και τομή σε ύψος.
-- **Ρεαλιστική εικόνα:** πραγματικός ουρανός και ήλιος της Κηφισιάς ανά μήνα και ώρα (σκιές, φως, αντανακλάσεις),
+- **Ρεαλιστική εικόνα:** πραγματικός ουρανός και ήλιος της Κηφισιάς ανά μήνα και ώρα, με τον πραγματικό Βορρά του οικοπέδου
+  από το Κτηματολόγιο και το τοπογραφικό (η πρόσοψη βλέπει ΝΝΔ, 210°) (σκιές, φως, αντανακλάσεις),
   ανάγλυφα υλικά (σοβάς, σκυρόδεμα, πλακίδια, ξύλο), νυχτερινή άποψη με τον φωτισμό των όψεων,
   ποιότητα Υψηλή / Χαμηλή, και **φωτορεαλιστική λήψη** της τρέχουσας άποψης (path tracing) σε PNG.
 - **Επίπλωση:** τα δωμάτια και οι θέσεις των επίπλων από τις κατόψεις (σαλόνι, τραπεζαρία, κουζίνα, υπνοδωμάτια, μπάνια)
@@ -169,6 +172,33 @@ three.js (με three-gpu-pathtracer για τη φωτορεαλιστική λ�
 | `tools/` | Σενάρια εξαγωγής δεδομένων (ξυλότυποι στατικής μελέτης, σχέδιο τοιχοποιίας DXF, 3D από Rhino) και έλεγχοι του μοντέλου |
 | `tests/` | Αυτόματοι έλεγχοι με καταγεγραμμένα πραγματικά δεδομένα |
 | `docs/MANUAL.md` | Αναλυτικό εγχειρίδιο και μεθοδολογία |
+
+## English summary
+
+**Thesis:** “Development of a 7D-BIM model and life-cycle analysis of a building project” — Odysseas Baroutis.
+**Case study:** a residential building with a basement (Potamou 4, Nea Kifisia, Athens), built from the permit drawings,
+the structural study and the project's 3D model. **Live application:** https://bim7d-kifisia.onrender.com
+(the first load may take about a minute while the free server wakes up).
+
+The application is a **digital twin** of the building: every element of the 3D model (column, beam, slab, wall, window)
+carries its material, quantities, cost, service life and maintenance. On this model it answers, for the whole life of the
+building:
+
+| Dimension | What the application does |
+|---|---|
+| **3D** | Model from the permit drawings, the corrected walls drawing (DXF: masonry, RC columns/walls, external insulation), the Rhino model and the formwork drawings; automatic checks (walls into columns, gaps, floating elements); frame view; realistic view with the sun of Kifisia (true north from the cadastre), photoreal capture (path tracing), furnished flats and terraces |
+| **4D** | Construction schedule (Gantt, critical path, 47 weeks) and service life / replacement cycles of the elements |
+| **5D** | Construction cost from the public works price book with live market indices (≈ €1.62 M excl. VAT) and 50-year life-cycle cost (EN 15459, ≈ €2.54 M present value) |
+| **6D** | Energy class (KENAK, A+), retrofit measures, carbon footprint (EN 15978) |
+| **7D** | Facility management: units and their shares (permille), split of operating costs, asset register and maintenance; risk management (earthquake from the real reinforcement, fire, wildfire, flood, expected annual loss) |
+
+Live data: cadastre parcel, earthquake history (USGS, since 1900), 30-year climate (Open-Meteo/ERA5), material prices
+(steel, aluminium, copper, oil) and the Eurostat construction cost index. All results export to a full **PDF study** in Greek
+or English. The dimensions beyond 3D follow Charef et al. (2018): 6D = sustainability, 7D = facility management; operational
+risks are treated as asset risk management under 7D (ISO 55000, ISO 31000).
+
+Run locally: `start.bat` (Windows) / `./start.sh`, or `docker compose up --build`, then open `http://localhost:8000`.
+Licence: GNU GPL v3.
 
 ## Άδεια
 

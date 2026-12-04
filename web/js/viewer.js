@@ -12,7 +12,10 @@ import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { Sky } from "three/addons/objects/Sky.js";
 
 // site of the building (Kifisia) for the position of the sun
-const SITE_LAT = 38.074, SITE_LON = 23.811;
+const SITE_LAT = 38.101, SITE_LON = 23.812;
+// true north: the model's +y axis (from the street front to the back of the plot) points to bearing 30° (NNE), from the plot of the
+// cadastre (ΚΑΕΚ 050693510008) and the topographic plan; the front faces SSW (210°)
+export const SITE_ROT = 30.1;
 // sun direction for a local time (Athens, EET/EEST) of a day of the year: NOAA solar position; returns elevation/azimuth (rad, azimuth
 // clockwise from north)
 export function sunPosition(day, hour) {
@@ -71,7 +74,7 @@ export class Viewer {
     this.scene.environment = this.roomEnv; this.scene.environmentIntensity = 0.25;
     let q = null; try { q = localStorage.getItem("bim7d.quality"); } catch (e) { /* storage blocked */ }
     this.quality = q || (/Mobi|Android/i.test(navigator.userAgent) ? "low" : "high");
-    this.sunTime = { day: 288, hour: 11 };                             // mid October, late morning: low warm sun on the front and the east side
+    this.sunTime = { day: 288, hour: 12.5 };                           // mid October, midday: low warm sun on the front (SSW) and the side (ESE)
     // calm navigation: soft inertia, slower rotation, zoom towards the cursor, no camera below the ground
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.09, rotateSpeed: 0.55, zoomSpeed: 0.7, panSpeed: 0.7, zoomToCursor: true, screenSpacePanning: true,
@@ -159,8 +162,10 @@ export class Viewer {
   setSun(day, hour) {
     this.sunTime = { day, hour };
     const { el, az } = sunPosition(day, hour);
-    // model: +x east, +y up, -z north
-    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+    // world east/north → model axes (rotated by SITE_ROT), model (x, y) → view (x, -z)
+    const E = Math.sin(az) * Math.cos(el), N = Math.cos(az) * Math.cos(el), r = SITE_ROT * Math.PI / 180;
+    const mx = E * Math.cos(r) - N * Math.sin(r), my = E * Math.sin(r) + N * Math.cos(r);
+    const dir = new THREE.Vector3(mx, Math.sin(el), -my);
     this.sunDir = dir;
     const elc = Math.max(el, 0.02);
     for (const sk of [this.physSky, this._envSky]) sk.material.uniforms.sunPosition.value.copy(dir.clone().setY(Math.sin(elc)).normalize());

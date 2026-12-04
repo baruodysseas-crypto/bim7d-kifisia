@@ -322,8 +322,8 @@ def test_demo_geometry_matches_permit_data():
     assert abs(q["excavation_m3"] - 432.58 * 3.35) < 0.5
     assert 0 < q["backfill_m3"] < 0.3 * q["excavation_m3"] and q["excavation_haul_m3"] > 1000
     sched = [e for e in p["elements"] if e["kind"] == "window" and e["props"].get("window_id")]
-    assert len(sched) == 49 and abs(sum(e["qty"]["area_m2"] for e in sched) - 181.77) < 0.01        # all 49 windows of the energy study
-    assert q["window_area_m2"] > 181.77                                         # + entrance glazing and basement light-well windows
+    assert len(sched) == 49 and abs(sum(e["qty"]["area_m2"] for e in sched) - 178.57) < 0.01        # all 49 windows of the energy study
+    assert q["window_area_m2"] > 178.57                                         # + entrance glazing and basement light-well windows
     assert 1300 < cost.compute(p, q, store_prices())["total_per_m2_gfa"] < 2100
     assert abs(p["meta"]["gfa_m2"] - 1020.39) < 0.01                          # total floor area incl. basement (area tables of the drawings)
     assert [s["name_el"] for s in sorted(p["storeys"], key=lambda s: s["elevation_m"])] == ["Υπόγειο", "Ισόγειο", "Α' όροφος", "Β' όροφος", "Σοφίτα"]

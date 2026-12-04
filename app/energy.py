@@ -44,9 +44,11 @@ def default_baseline(project: dict[str, Any]) -> dict[str, Any]:
         "climate": copy.deepcopy(CLIMATE),
         "area_m2": af, "volume_m3": round(af * 2.9, 1),
         "envelope": {
-            "walls": {"A": 886.2, "U": 0.243, "alpha": 0.40},          # vertical opaque, incl. beams/columns (b-factor included)
+            "walls": {"A": 889.4, "U": 0.243, "alpha": 0.40},          # vertical opaque, incl. beams/columns (b-factor included)
             "roof": {"A": 487.7, "U": 0.299, "alpha": 0.60},           # horizontal opaque elements
-            "windows": {"A": 192.2, "U": 1.527, "g": 0.55, "frame_frac": 0.25, "fsh_summer": 0.70, "fsh_winter": 0.80},
+            # the two side openings of the 2nd floor living rooms (W6, W12) are windows 1.60 x 1.50 (user), not 1.60 x 2.50 balcony
+            # doors as in the energy study: 2 x 1.6 m2 less glazing, the same more wall
+            "windows": {"A": 189.0, "U": 1.527, "g": 0.55, "frame_frac": 0.25, "fsh_summer": 0.70, "fsh_winter": 0.80},
             "thermal_bridges_WK": 191.4,
         },
         "ventilation": {"ach": 0.6, "recovery": 0.0, "fan_kwh_m2": 0.0},
