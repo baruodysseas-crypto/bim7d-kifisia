@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 140
+DEMO_REV = 141
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1962,7 +1962,8 @@ def skeleton_parts(elements: list[dict], meshes: dict[str, trimesh.Trimesh]) -> 
     # but a Rhino column or RC wall is cut to the drawn outline it stands on, the parts of a drawn outline Rhino does not cover are
     # added, and a beam off its columns by a few cm is set on their line
     pwj = json.loads((DATA / "plan_walls.json").read_text(encoding="utf-8")).get("storeys", {}) if (DATA / "plan_walls.json").exists() else {}
-    dxf = {k_: [Polygon(c).buffer(0) for c in v_.get("columns", [])] for k_, v_ in pwj.items()}
+    # with the RC walls drawn only as a hatch (perimeter walls of the basement and of its light wells, user)
+    dxf = {k_: [Polygon(c).buffer(0) for c in v_.get("columns", []) + v_.get("rc_hatch", [])] for k_, v_ in pwj.items()}
     items = json.loads(str(d["index"]))
     zr: dict[str, list] = {}
     for it in items:
@@ -2048,6 +2049,8 @@ def skeleton_parts(elements: list[dict], meshes: dict[str, trimesh.Trimesh]) -> 
         dz = None
         if kind == "footing":
             dz = -0.05
+        elif kind == "wall" and nm.startswith("Cour anglaise"):
+            continue                                           # its walls come from the drawing (hatched RC walls of the basement)
         elif kind == "stair" or nm.startswith("Cour anglaise"):
             dz = 0.0
         elif nm.startswith("Roof slab pitched"):

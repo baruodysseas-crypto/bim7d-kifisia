@@ -427,12 +427,13 @@ export class Viewer {
   }
   setClip(y) { this.clip.constant = y === null ? 1e4 : y; }
   setStorey(id) { this.storeyId = id || null; this._vis(); }
+  setSkeletonSlabs(on) { this.skelNoSlabs = !on; this._vis(); }        // frame view with or without the slabs
   _vis() {
     const id = this.storeyId, skel = this.mode === "skeleton";
     if (this.root) this.root.visible = !this.skeletonOn;
     if (this.skelRoot) {
       this.skelRoot.visible = this.skeletonOn;
-      for (const m of this.skelMeshes) { const e = this.skelEl[m.userData.eid]; m.visible = !id || (e && e.storey === id); }
+      for (const m of this.skelMeshes) { const e = this.skelEl[m.userData.eid]; m.visible = (!id || (e && e.storey === id)) && !(this.skelNoSlabs && e && e.kind === "slab"); }
     }
     for (const m of this.meshes) { const e = this.elMap[m.userData.eid]; m.visible = (!id || (e && e.storey === id)) && (!skel || isStructural(e)); }
   }

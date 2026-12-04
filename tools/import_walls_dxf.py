@@ -54,6 +54,15 @@ def main(path: str) -> None:
             p = [v[:2] for v in e.get_points()] + ([e.get_points()[0][:2]] if e.closed else [])
             segs += [(a[0], a[1], b[0], b[1]) for a, b in zip(p[:-1], p[1:])]
     cols_all = [[v[:2] for v in e.get_points()] for e in msp.query("LWPOLYLINE") if e.dxf.layer == "ΠΡΟΤΕΙΝΟΜΕΝΟΣ ΦΟ"]
+    # RC walls drawn only as a hatch on the same layer (the perimeter walls of the basement, JIS_WOOD): each boundary path a wall
+    hatch_all = []
+    for e in msp.query("HATCH"):
+        if e.dxf.layer != "ΠΡΟΤΕΙΝΟΜΕΝΟΣ ΦΟ":
+            continue
+        for pth in e.paths:
+            vs = [v[:2] for v in getattr(pth, "vertices", [])]
+            if len(vs) >= 3:
+                hatch_all.append(vs)
     dst = Path(__file__).resolve().parents[1] / "app" / "data" / "plan_walls.json"
     data = json.loads(dst.read_text(encoding="utf-8"))
     counts = {}
@@ -80,6 +89,15 @@ def main(path: str) -> None:
         data["storeys"].setdefault(st, {})["walls"] = sorted(walls)
         data["storeys"][st]["columns"] = [[[round(x, 3), round(y, 3)] for x, y in c.exterior.coords[:-1]]
                                           for c in cols if c.geom_type == "Polygon" and c.area > 1e-3]
+        hp = [Polygon([(sq(q[0], X0), sq(q[1], Y0)) for q in p]).buffer(0) for p in hatch_all
+              if X0 - 3 < sum(q[0] for q in p) / len(p) < X0 + 23]
+        extra = []
+        for g in hp:
+            rest = g.difference(cu)
+            for r in getattr(rest, "geoms", [rest]):
+                if r.geom_type == "Polygon" and r.area > 0.01 and not r.buffer(-0.04).is_empty:
+                    extra.append([[round(x, 3), round(y, 3)] for x, y in r.exterior.coords[:-1]])
+        data["storeys"][st]["rc_hatch"] = extra                        # for the frame view (the model has its own retaining walls)
         data["storeys"][st]["offset"] = [round(X0, 4), round(Y0, 4)]
         counts[st] = len(walls)
     data["source"] = (f"{Path(path).name} – καθαρό σχέδιο τοιχοποιίας του χρήστη (layer 0, κάνναβος 5 cm, θέση από το φρεάτιο "
