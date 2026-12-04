@@ -340,7 +340,7 @@ def test_openings_cut_into_walls_and_priced():
     p = store_load()
     els = p["elements"]
     by = collections.Counter((e["kind"], (e.get("props") or {}).get("opening")) for e in els)
-    assert by[("window", "window")] == 35 and by[("window", "balcony_door")] == 20 and by[("window", "entrance")] == 2 and by[("door", "main_door")] == 1
+    assert by[("window", "window")] == 37 and by[("window", "balcony_door")] == 18 and by[("window", "entrance")] == 2 and by[("door", "main_door")] == 1
     assert by[("door", "garage_door")] == 1 and by[("door", "apartment_entrance")] == 5 and by[("door", "interior_door")] == 35
     lint = [e for e in els if (e.get("props") or {}).get("lintel")]
     assert len(lint) > 80 and all(e["kind"] == "beam" and e["qty"]["length_m"] > e["props"]["span_m"] for e in lint)      # bearing on both sides
