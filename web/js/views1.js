@@ -160,6 +160,44 @@ export async function modelView(root) {
   const nightBtn = h("button", { class: "btn small", title: T("Νυχτερινή άποψη με τον φωτισμό των όψεων", "Night view with the facade lighting"),
     onclick: () => { viewer.setNight(!viewer.night); nightBtn.textContent = nightLbl(); } }, nightLbl());
   glwrap.append(h("div", { class: "viewbar" }, vb("home", "⌂ " + T("Αρχική", "Home")), vb("front", T("Πρόσοψη", "Front")), vb("side", T("Πλάγια", "Side")), vb("back", T("Πίσω", "Back")), vb("top", T("Κάτοψη", "Top")), nightBtn));
+  // picture quality, sun of Kifisia (month and hour), photoreal capture of the current view
+  const qSel = h("select", { onchange: () => viewer.setQuality(qSel.value) },
+    h("option", { value: "high" }, T("Υψηλή (ρεαλιστική)", "High (realistic)")), h("option", { value: "low" }, T("Χαμηλή (γρήγορη)", "Low (fast)")));
+  qSel.value = viewer.quality;
+  const MONTHS = T("Ιαν,Φεβ,Μαρ,Απρ,Μαΐ,Ιουν,Ιουλ,Αυγ,Σεπ,Οκτ,Νοε,Δεκ", "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec").split(",");
+  const mon = h("input", { type: "range", min: 0, max: 11, step: 1, value: Math.min(11, Math.floor((viewer.sunTime.day - 1) / 30.5)) });
+  const hr = h("input", { type: "range", min: 6, max: 20.5, step: 0.25, value: viewer.sunTime.hour });
+  const sunLbl = h("div", { class: "small mutedt" });
+  const sunUpd = (apply) => {
+    const d = Math.round(Number(mon.value) * 30.5 + 15), hh = Number(hr.value);
+    sunLbl.textContent = `15 ${MONTHS[Number(mon.value)]} · ${String(Math.floor(hh)).padStart(2, "0")}:${String(Math.round((hh % 1) * 60)).padStart(2, "0")}`;
+    if (apply) viewer.setSun(d, hh);
+  };
+  mon.oninput = hr.oninput = () => sunUpd(true); sunUpd(false);
+  const prMsg = h("div", { class: "small mutedt" });
+  let prRun = null;
+  const prBtn = h("button", { class: "btn small", title: T("Φωτορεαλιστική εικόνα της τρέχουσας λήψης (path tracing)", "Photoreal image of the current view (path tracing)") },
+    "📷 " + T("Φωτορεαλιστική λήψη", "Photoreal capture"));
+  prBtn.onclick = async () => {
+    if (prRun) { prRun.cancel = true; return; }
+    prRun = { cancel: false }; const run = prRun;
+    prBtn.textContent = "✕ " + T("Διακοπή", "Stop"); prMsg.textContent = T("Προετοιμασία σκηνής…", "Preparing the scene…");
+    try {
+      const { photorealCapture } = await import("./photoreal.js");
+      const url = await photorealCapture(viewer, { samples: viewer.quality === "high" ? 300 : 120,
+        onProgress: (s, n, t) => { prMsg.textContent = `${T("Δείγματα", "Samples")} ${s}/${n} · ${t.toFixed(0)} s`; return !run.cancel; } });
+      if (url) {
+        const a = h("a", { href: url, download: `kifisia_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`, class: "btn small" }, "⬇ " + T("Λήψη PNG", "Download PNG"));
+        prMsg.replaceChildren(h("img", { src: url, style: { width: "100%", borderRadius: "6px", margin: "6px 0" } }), a);
+      } else prMsg.textContent = T("Διακόπηκε.", "Stopped.");
+    } catch (e) { prMsg.textContent = T("Δεν έγινε: ", "Failed: ") + e.message; }
+    prRun = null; prBtn.textContent = "📷 " + T("Φωτορεαλιστική λήψη", "Photoreal capture");
+  };
+  const lookCard = h("div", { class: "card" }, h("h3", { style: { marginTop: 0 } }, T("Εικόνα και φως", "Picture and light")),
+    field(T("Ποιότητα", "Quality"), qSel),
+    field(T("Ήλιος (Κηφισιά): μήνας", "Sun (Kifisia): month"), mon), field(T("ώρα", "hour"), h("div", {}, hr, sunLbl)),
+    h("div", { style: { marginTop: "8px" } }, prBtn), prMsg,
+    h("p", { class: "small mutedt", style: { marginBottom: 0 } }, T("Η φωτορεαλιστική λήψη υπολογίζει την τρέχουσα άποψη με πλήρη φωτισμό (20–60 s, ανάλογα με την κάρτα γραφικών).", "The photoreal capture computes the current view with full lighting (20–60 s, depending on the graphics card).")));
   let range = null;
   if (viewerPid !== S.pid + ":" + S.project.element_count + ":" + (S.cache.glbv || 0)) {
     hud.replaceChildren(h("div", { class: "hud" }, spinner(), " " + T("Φόρτωση μοντέλου…", "Loading model…")));
@@ -256,6 +294,7 @@ export async function modelView(root) {
   setMode = async (m) => { anim.pause(); setPlay(); anim.reset(); await prevSet(m); if (m === "damage" && hasMeta()) { animCard.style.display = "block"; anim.setup(S.damageMeta, S.damage, S.damageLabel); anim.exag = Number(exag.value); } else animCard.style.display = "none"; };
   side.append(h("div", { class: "card" }, h("h3", { style: { marginTop: 0 } }, T("Λειτουργία προβολής", "View mode")), modeSeg, h("div", { style: { marginTop: "10px" } }, legend), fourD), animCard,
     h("div", { class: "card" }, field(T("Απομόνωση ορόφου", "Isolate storey"), stSel), field(T("Τομή σε ύψος", "Cut at height"), h("div", {}, cut, cutLbl))),
+    lookCard,
     h("div", { class: "card" }, h("h3", { style: { marginTop: 0 } }, T("Επιλεγμένο στοιχείο", "Selected element")), info));
   await setMode(mode);
 }
