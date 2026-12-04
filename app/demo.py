@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 138
+DEMO_REV = 139
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1735,7 +1735,15 @@ def _interior(add, st: str, z_floor: float, z_next: float, meta: dict) -> None:
         if zt - z_h > 0.02:
             lh = min(lh, zt - z_h)
             L = ow + 2 * LINTEL_BEARING
-            extra.append((_box_mesh(x0, y0, z_h, x1, y1, z_h + lh), f"Lintel interior door {st} {k + 1}", "lintel_@",
+            # the lintel sits inside the wall: 1 cm of plaster of the wall runs over both its faces, so the wall reads as one surface
+            sk = 0.01
+            if along_x:
+                lin = _box_mesh(x0, y0 + sk, z_h, x1, y1 - sk, z_h + lh)
+                boxes += [_box_mesh(x0, y0, z_h, x1, y0 + sk, z_h + lh), _box_mesh(x0, y1 - sk, z_h, x1, y1, z_h + lh)]
+            else:
+                lin = _box_mesh(x0 + sk, y0, z_h, x1 - sk, y1, z_h + lh)
+                boxes += [_box_mesh(x0, y0, z_h, x0 + sk, y1, z_h + lh), _box_mesh(x1 - sk, y0, z_h, x1, y1, z_h + lh)]
+            extra.append((lin, f"Lintel interior door {st} {k + 1}", "lintel_@",
                           {"lintel": True, "span_m": ow, "opening": "interior_door", "color": "#e6dccb", "qty_override": {"length_m": round(L, 3), "width_m": round(t_w, 3), "depth_m": round(lh, 3),
                                                                                                      "section_m2": round(t_w * lh, 4), "volume_m3": round(t_w * lh * L, 4)}}))
             if zt - (z_h + lh) > 0.02:                                   # masonry above the lintel
@@ -2947,6 +2955,29 @@ def _seal_wall_slivers(parts: list[dict], gap: float = 0.06) -> None:
             p_, ms = v[0], v[1:]
             p_["mesh"] = trimesh.util.concatenate([p_["mesh"]] + ms)
             p_["props"]["sealed_gaps"] = p_["props"].get("sealed_gaps", 0) + len(ms)
+
+
+def display_meshes(elements: list[dict], meshes: dict) -> dict:
+    """Meshes for the 3D view. A wall element is built from many boxes (around the openings, cut at the columns, the sealed slits);
+    on screen their touching faces showed as thin lines and the wall looked like a stack of blocks (user). For the view the pieces
+    of each wall are joined into one solid (boolean union), so its faces are continuous; the element meshes used for quantities and
+    checks stay as they are. If a union fails the wall keeps its pieces."""
+    out = dict(meshes)
+    for e in elements:
+        m = meshes.get(e["id"])
+        if m is None or e.get("kind") != "wall":
+            continue
+        cs = m.split(only_watertight=False)
+        if len(cs) < 2:
+            continue
+        try:
+            u = trimesh.boolean.union(cs, engine="manifold")
+        except Exception:
+            continue
+        if u.is_empty or abs(u.volume) < 0.5 * max(abs(c.volume) for c in cs):
+            continue
+        out[e["id"]] = u
+    return out
 
 
 def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dict[str, trimesh.Trimesh]]:

@@ -48,7 +48,7 @@ export class Viewer {
     // calm navigation: soft inertia, slower rotation, zoom towards the cursor, no camera below the ground
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.09, rotateSpeed: 0.55, zoomSpeed: 0.7, panSpeed: 0.7, zoomToCursor: true, screenSpacePanning: true,
-      minPolarAngle: 0.02, maxPolarAngle: Math.PI * 0.49 });
+      minPolarAngle: 0.02, maxPolarAngle: Math.PI - 0.02 });          // also from below (user)
     this.controls.addEventListener("start", () => (this._fly = null));
     this._moved = 0;                                                                // last camera move: AO pauses while the view moves
     this.controls.addEventListener("change", () => (this._moved = performance.now()));            // the user takes over from a camera transition
@@ -118,7 +118,7 @@ export class Viewer {
   // near/far follow the distance to the target: more depth precision, so touching faces do not flicker
   _fitDepth() {
     const dist = this.camera.position.distanceTo(this.controls.target), r = this.radius || 50;
-    const near = Math.max(0.05, dist / 120), far = dist + r * 6;
+    const near = Math.max(0.01, dist / 200), far = dist + r * 6;
     if (Math.abs(near - this.camera.near) / this.camera.near > 0.05 || Math.abs(far - this.camera.far) / this.camera.far > 0.05) {
       this.camera.near = near; this.camera.far = far; this.camera.updateProjectionMatrix();
     }
@@ -199,7 +199,7 @@ export class Viewer {
     const r = Math.max(s.x, s.y, s.z); this.radius = r;
     const bc = this.buildingBox.getCenter(new THREE.Vector3()), br = Math.max(...this.buildingBox.getSize(new THREE.Vector3()).toArray());
     this.camera.position.set(bc.x + br * 0.95, bc.y + br * 0.65, bc.z + br * 1.15);
-    this.controls.target.copy(bc); this.controls.minDistance = 1.5; this.controls.maxDistance = r * 3.5; this._fitDepth();
+    this.controls.target.copy(bc); this.controls.minDistance = 0.05; this.controls.maxDistance = r * 3.5; this._fitDepth();
     this.grid.position.set(c.x, box.min.y - 0.03, c.z); this.grid.scale.setScalar(r * 8);
     // sun shadow fitted to the model
     const sc = this.sun.shadow.camera, half = r * 0.75;

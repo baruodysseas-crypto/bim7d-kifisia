@@ -154,7 +154,7 @@ def ensure_demo() -> None:
     if keep_live:
         project["live"] = keep_live
     save(project)
-    ingest.export_glb(project["elements"], meshes, glb_path(pid))
+    ingest.export_glb(project["elements"], demo.display_meshes(project["elements"], meshes), glb_path(pid))
     sk_items, sk_meshes = demo.skeleton_parts(project["elements"], meshes)
     if sk_items:
         ingest.export_glb(sk_items, sk_meshes, skeleton_glb_path(pid))
