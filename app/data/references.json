@@ -29,6 +29,30 @@
           "used_el": "παράδοση δεδομένων διαχείρισης COBie",
           "used_en": "COBie facility-management handover",
           "text": "BSI. (2014). BS 1192-4:2014 Collaborative production of information – Part 4: Fulfilling employer's information exchange requirements using COBie – Code of practice. British Standards Institution."
+        },
+        {
+          "key": "BIMForumLOD",
+          "used_el": "επίπεδο λεπτομέρειας (LOD) στοιχείων",
+          "used_en": "level of development (LOD) of elements",
+          "text": "BIMForum. (2023). Level of Development (LOD) Specification for Building Information Models, Part I. BIMForum."
+        },
+        {
+          "key": "EN17412",
+          "used_el": "επίπεδο απαιτούμενης πληροφορίας",
+          "used_en": "level of information need",
+          "text": "CEN. (2020). EN 17412-1:2020 Building Information Modelling – Level of Information Need – Part 1: Concepts and principles. European Committee for Standardization."
+        },
+        {
+          "key": "Uniclass2015",
+          "used_el": "ταξινόμηση στοιχείων, συστημάτων και χώρων",
+          "used_en": "classification of elements, systems and spaces",
+          "text": "NBS. (2015–2025). Uniclass 2015 classification tables (EF – Elements/functions, Ss – Systems, SL – Spaces/locations, En – Entities). NBS Enterprises. https://uniclass.thenbs.com"
+        },
+        {
+          "key": "OmniClass21",
+          "used_el": "ταξινόμηση στοιχείων (Πίνακας 21)",
+          "used_en": "classification of elements (Table 21)",
+          "text": "Construction Specifications Institute. (2012). OmniClass Construction Classification System – Table 21: Elements. CSI / CSC (NBIMS-US V3 2.4.4.4)."
         }
       ]
     },

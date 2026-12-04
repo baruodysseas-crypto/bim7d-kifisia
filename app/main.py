@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import access, analysis, cost, demo, energy, fm, hazards, ingest, lifecycle, live, plans, prices, quantities, schedule, store, structural
+from . import access, analysis, classification, cost, demo, energy, fm, hazards, ingest, lifecycle, live, plans, prices, quantities, schedule, store, structural
 
 BASE = Path(__file__).resolve().parent.parent
 WEB = BASE / "web"
@@ -310,7 +310,17 @@ def elements(pid: str, kind: str | None = None, storey: str | None = None, limit
              "tex": (e.get("props") or {}).get("tex"), "tex_m": (e.get("props") or {}).get("tex_m"),
              "tint": (e.get("props") or {}).get("tint"), "light": (e.get("props") or {}).get("light"),
              "exclusive_use": (e.get("props") or {}).get("exclusive_use"), "owner": (e.get("props") or {}).get("owner")} for e in els[:limit]]
+    for o, e in zip(out, els[:limit]):
+        c = classification.classify(e)
+        o.update({"code": c["code"], "uniclass": f"{c['uniclass_ss'][0]} {c['uniclass_ss'][1]}", "uniclass_ef": f"{c['uniclass_ef'][0]} {c['uniclass_ef'][1]}",
+                  "omniclass": f"{c['omniclass'][0]} {c['omniclass'][1]}", "lod": c["lod"]})
     return {"count": len(els), "elements": out, "kinds": ingest.KINDS}
+
+
+@app.get("/api/projects/{pid}/classification")
+def get_classification(pid: str, lang: str = "el") -> dict[str, Any]:
+    """LOD and classification (Uniclass 2015, OmniClass 21) by element category, and the coding scheme of the elements."""
+    return classification.summary(get_project(pid), lang)
 
 
 @app.patch("/api/projects/{pid}/elements/{eid}")

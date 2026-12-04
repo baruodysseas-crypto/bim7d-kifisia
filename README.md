@@ -124,6 +124,34 @@ Charef κ.ά. (2018): 6D = βιωσιμότητα, 7D = διαχείριση ε�
 | **Εσωτερικό με έπιπλα (Β΄ όροφος)** ![](docs/img/model_interior.png) | **Ταράτσα Β΄ ορόφου** ![](docs/img/model_terrace.png) |
 | **Σκελετός (φέρων οργανισμός)** ![](docs/img/model_skeleton.png) | **Νυχτερινή άποψη** ![](docs/img/model_night.png) |
 
+## Επίπεδο λεπτομέρειας (LOD) και ταξινόμηση στοιχείων
+
+**Τι LOD είναι το μοντέλο;** Το μοντέλο είναι LOD 300 (BIMForum) για τον φέροντα οργανισμό, την τοιχοποιία, τα κουφώματα, τις κλίμακες και το δώμα, δηλαδή στο επίπεδο της μελέτης για οικοδομική άδεια· LOD 200 για τον περιβάλλοντα χώρο, τα κιγκλιδώματα και τα ξύλινα στοιχεία· LOD 100 για τα έπιπλα (μόνο οπτικά) και τις Η/Μ εγκαταστάσεις (μόνο δεδομένα). Δεν είναι LOD 350/400: δεν έχει οπλισμό, κόμβους ή κατασκευαστικές λεπτομέρειες. Το επίπεδο πληροφορίας (LOI) είναι υψηλό: κάθε στοιχείο έχει υλικό, ποσότητες, κόστος, χρόνο 4D, διάρκεια ζωής, άνθρακα και ιδιοκτησία.
+
+Κάθε στοιχείο έχει **κωδικό** `KIF-<στάθμη>-<ομάδα>-<αριθμός>` (π.χ. `KIF-S02-WIN-0090`: έργο KIF, στάθμη S02 = Α΄ όροφος, κούφωμα, στοιχείο E00090)
+και **ταξινόμηση κατά Uniclass 2015** (πίνακες EF στοιχεία/λειτουργίες και Ss συστήματα, NBS) **και OmniClass Πίνακα 21** (στοιχεία).
+Οι χώροι ταξινομούνται κατά Uniclass SL και το κτίριο κατά Uniclass En (`En_45_10_47 Long-term residential buildings`).
+Οι κωδικοί εμφανίζονται με κλικ σε κάθε στοιχείο του 3D, γράφονται στην εξαγωγή IFC4 (`IfcClassificationReference`, ιδιότητες `LOD`, `ElementCode`)
+και στο COBie (Type.Category, Space.Category, Component.TagNumber).
+
+| Κατηγορία | Στοιχεία | LOD | Τι περιέχει | Uniclass 2015 (Ss) | OmniClass 21 |
+|---|---:|---|---|---|---|
+| Θεμελίωση | 38 | **LOD 300** | Πέδιλα και συνδετήριες δοκοί με πραγματικές διαστάσεις, θέση και στάθμη από τους ξυλοτύπους της στατικής μελέτης. | Ss_20_05_15_70 | 21-01 10 10 30 |
+| Φέρων οργανισμός | 238 | **LOD 300** | Υποστυλώματα, τοιχεία, δοκοί και πλάκες με πραγματικές διατομές και θέσεις· χωρίς οπλισμό και λεπτομέρειες κόμβων (LOD 350/400). | Ss_20_20_75_70, Ss_20_30_75_70, Ss_20_60_35_70, Ss_30_12_85_70 | 21-01 20 10 10, 21-02 10 10 10, 21-02 10 10 20, 21-02 10 10 30 |
+| Τοιχοποιία & θερμοπρόσοψη | 157 | **LOD 300** | Τοιχοποιία με πραγματικό πάχος και θέση, θερμοπρόσοψη ως ξεχωριστή στρώση, ανοίγματα με ανώφλια. | Ss_20_20_75_70, Ss_25_13_50 | 21-02 20 10 20, 21-03 10 10 10 |
+| Κουφώματα & πόρτες | 100 | **LOD 300** | Κουφώματα με πραγματικό άνοιγμα, ποδιά, ύψος και συντελεστή U από τον πίνακα κουφωμάτων· γενικό προφίλ πλαισίου. | Ss_25_30_20_37, Ss_25_30_20_39, Ss_25_30_20_74, Ss_25_30_95_95 | 21-02 20 20 10, 21-02 20 50 10, 21-02 20 50 30, 21-03 10 30 10, 21-03 10 30 20 |
+| Κλίμακες & ράμπα | 13 | **LOD 300** | Κλίμακες με πραγματικά σκαλοπάτια, πλατύσκαλα και στάθμες. | Ss_35_10_85_15 | 21-02 10 80 10 |
+| Δώμα / στέγες | 5 | **LOD 300** | Πλάκα δώματος/στέγης με πάχος και στάθμες· στεγάνωση και μόνωση ως ιδιότητες, όχι ως στρώσεις. | Ss_30_10_30_70 | 21-02 10 20 20 |
+| Κιγκλιδώματα | 6 | **LOD 200** | Κιγκλιδώματα ως γενικά πάνελ σωστού ύψους και μήκους· χωρίς στηρίξεις. | Ss_25_60_05_05 | 21-02 20 80 50 |
+| Πέργκολες, επενδύσεις, ζαρντινιέρες | 16 | **LOD 200** | Πέργκολες, ξύλινες επενδύσεις, ζαρντινιέρες σε προσεγγιστική μορφή και θέση. | Ss_25_20_08, Ss_25_50_45, Ss_25_50_45_10, Ss_45_40_28_25 | 21-02 10 20 30, 21-02 20 10 10, 21-02 20 80 10, 21-07 20 60 25 |
+| Περιβάλλων χώρος | 59 | **LOD 200** | Έδαφος, πλακοστρώσεις, περίφραξη, ράμπα σε προσεγγιστική γεωμετρία· αποκλειστικές χρήσεις από το διάγραμμα. | Ss_15_10, Ss_20_60_35_50, Ss_25_14, Ss_30_14_90, Ss_40_20_30_28, Ss_45_35_45_90 | 21-07 20 30 10, 21-07 20 60, 21-07 20 60 20, 21-07 20 60 25, 21-07 20 60 60, 21-07 20 80 20 |
+| Φύτευση | 79 | **LOD 200** | Δέντρα και φυτεύσεις ως ενδεικτικά αντικείμενα (θέση, μέγεθος). | Ss_45_35_30_62 | 21-07 20 80 30 |
+| Έπιπλα | 746 | **LOD 100** | Έπιπλα μόνο για οπτική απόδοση· δεν μετέχουν σε ποσότητες, κόστος ή ελέγχους. | Ss_40_15_35_31, Ss_40_45_70_24 | 21-05 20 10, 21-05 20 50 |
+| Η/Μ & ανελκυστήρας | — | **LOD 100** | Η/Μ εγκαταστάσεις και ανελκυστήρας χωρίς γεωμετρία: μόνο ως δεδομένα (κόστος, διάρκεια ζωής, συντήρηση, COBie). | Ss_55_70, Ss_60_40, Ss_70_80, Ss_75_50, Ss_80_50_60_26 | 21-04 |
+
+LOD κατά BIMForum (100 εννοιολογικό, 200 προσεγγιστική γεωμετρία, 300 ακριβής γεωμετρία, 350 με διεπαφές, 400 κατασκευαστικό)·
+επίπεδο απαιτούμενης πληροφορίας κατά EN 17412-1 (γεωμετρία, αλφαριθμητική πληροφορία, τεκμηρίωση).
+
 ## Εξαγωγή σε ανοιχτό πρότυπο (IFC4)
 
 Το μοντέλο εξάγεται σε **IFC4** (ISO 16739-1), ώστε να ανοίγει σε Revit, ArchiCAD, BIMvision, BlenderBIM, Solibri κ.ά.
@@ -267,7 +295,7 @@ risks are treated as asset risk management under 7D (ISO 55000, ISO 31000).
 
 **Validation:** the tab "Validation ↔ studies" compares the model with the real documents of the permit (budget, works
 schedule, KENAK energy study) with the deviation %, and marks the values that the model takes from the study itself
-("same source"). **COBie export:** the 7D data are handed over as a COBie 2.4 workbook (spaces, zones, types, components, systems, maintenance jobs, impacts, documents), linked to the IFC4 export through the IfcGlobalId. Full references (APA 7): [References](#βιβλιογραφία-και-πρότυπα--references).
+("same source"). **LOD and classification:** LOD 300 (BIMForum) for structure, masonry, openings, stairs and roof, LOD 200 for site and timber elements, LOD 100 for furniture and MEP; every element has a code (KIF-<storey>-<group>-<number>) and Uniclass 2015 (EF, Ss) and OmniClass 21 classification, also written to the IFC4 and COBie exports. **COBie export:** the 7D data are handed over as a COBie 2.4 workbook (spaces, zones, types, components, systems, maintenance jobs, impacts, documents), linked to the IFC4 export through the IfcGlobalId. Full references (APA 7): [References](#βιβλιογραφία-και-πρότυπα--references).
 
 Run locally: `start.bat` (Windows) / `./start.sh`, or `docker compose up --build`, then open `http://localhost:8000`.
 Licence: GNU GPL v3.
@@ -283,6 +311,10 @@ Licence: GNU GPL v3.
 - ISO. (2018). ISO 19650-1:2018 Organization and digitization of information about buildings and civil engineering works, including building information modelling (BIM) – Information management using building information modelling – Part 1: Concepts and principles. International Organization for Standardization. — *διαχείριση πληροφορίας BIM / BIM information management*
 - ISO. (2018). ISO 16739-1:2018 Industry Foundation Classes (IFC) for data sharing in the construction and facility management industries – Part 1: Data schema. International Organization for Standardization. — *IFC (ταξινόμηση στοιχείων) / IFC (element classes)*
 - BSI. (2014). BS 1192-4:2014 Collaborative production of information – Part 4: Fulfilling employer's information exchange requirements using COBie – Code of practice. British Standards Institution. — *παράδοση δεδομένων διαχείρισης COBie / COBie facility-management handover*
+- BIMForum. (2023). Level of Development (LOD) Specification for Building Information Models, Part I. BIMForum. — *επίπεδο λεπτομέρειας (LOD) στοιχείων / level of development (LOD) of elements*
+- CEN. (2020). EN 17412-1:2020 Building Information Modelling – Level of Information Need – Part 1: Concepts and principles. European Committee for Standardization. — *επίπεδο απαιτούμενης πληροφορίας / level of information need*
+- NBS. (2015–2025). Uniclass 2015 classification tables (EF – Elements/functions, Ss – Systems, SL – Spaces/locations, En – Entities). NBS Enterprises. <https://uniclass.thenbs.com> — *ταξινόμηση στοιχείων, συστημάτων και χώρων / classification of elements, systems and spaces*
+- Construction Specifications Institute. (2012). OmniClass Construction Classification System – Table 21: Elements. CSI / CSC (NBIMS-US V3 2.4.4.4). — *ταξινόμηση στοιχείων (Πίνακας 21) / classification of elements (Table 21)*
 
 ### 5D – Κόστος και κόστος κύκλου ζωής / 5D – Cost and life-cycle cost
 

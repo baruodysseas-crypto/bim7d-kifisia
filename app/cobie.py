@@ -21,6 +21,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from . import classification as cls
 from .ifc_export import allocate_costs, element_guid, owner_ids, _life
 
 DATA = Path(__file__).parent / "data"
@@ -128,7 +129,7 @@ def build(project: dict[str, Any], cost_res: dict[str, Any], sch: dict[str, Any]
         FamilyName="n/a", Street=loc.get("address", "n/a"), PostalBox="n/a", Town=loc.get("municipality", "n/a"), StateRegion=L("Αττική", "Attica"),
         PostalCode="n/a", Country=L("Ελλάδα", "Greece"))
     fac_name = project.get("name") if lang == "el" else (project.get("name_en") or project.get("name"))
-    add("Facility", Name=fac_name, Category=L("Πολυκατοικία κατοικιών", "Residential apartment building"), ProjectName=fac_name,
+    add("Facility", Name=fac_name, Category=": ".join(cls.BUILDING_CLASS["uniclass"]), ProjectName=fac_name,
         SiteName=loc.get("address", "Site"), LinearUnits="meters", AreaUnits="square meters", VolumeUnits="cubic meters", CurrencyUnit="Euros",
         AreaMeasurement=L("Εμβαδά του πίνακα ποσοστών / της άδειας", "Areas of the table of shares / the permit"), ExternalSystem=EXT,
         ExternalProjectObject="IfcProject", ExternalProjectIdentifier=project["id"], ExternalSiteObject="IfcSite", ExternalSiteIdentifier="site",
@@ -159,7 +160,7 @@ def build(project: dict[str, Any], cost_res: dict[str, Any], sch: dict[str, Any]
         n = u[f"name_{lang}"] if u.get(f"name_{lang}") else u["id"]
         space_of[u["id"]] = n
         tl = TYPE_L.get(u["type"], (u["type"], u["type"]))
-        add("Space", Name=n, Category=L(tl[0], tl[1]), FloorName=floor_name.get(u["storey"], u["storey"]),
+        add("Space", Name=n, Category=": ".join(cls.SPACE_CLASS.get(u["type"], ("n/a", tl[1]))), FloorName=floor_name.get(u["storey"], u["storey"]),
             Description=(n + (f" – {u['note']}" if u.get("note") else "")), ExtSystem=EXT, ExtObject="IfcSpace", ExtIdentifier=u["id"],
             RoomTag=u["id"], UsableHeight="n/a", GrossArea=_num(u.get("total_m2") or u["area_m2"]), NetArea=_num(u["area_m2"]))
         zones.setdefault("use:" + u["type"], (L(f"Χρήση: {tl[0]}", f"Use: {tl[1]}"), [], "Occupancy"))[1].append(n)
@@ -172,7 +173,7 @@ def build(project: dict[str, Any], cost_res: dict[str, Any], sch: dict[str, Any]
     for c in fm.get("common_areas") or []:
         n = L(f"Κοινόχρηστοι χώροι – {floor_name.get(c['storey'], c['storey'])}", f"Common areas – {floor_name.get(c['storey'], c['storey'])}")
         common_space[c["storey"]] = n
-        add("Space", Name=n, Category=L("Κοινόχρηστος χώρος", "Common area"), FloorName=floor_name.get(c["storey"], c["storey"]),
+        add("Space", Name=n, Category=": ".join(cls.SPACE_CLASS["common"]), FloorName=floor_name.get(c["storey"], c["storey"]),
             Description=L("Κλιμακοστάσιο, διάδρομοι, ανελκυστήρας, βοηθητικοί χώροι", "Stairwell, corridors, lift, ancillary rooms"),
             ExtSystem=EXT, ExtObject="IfcSpace", ExtIdentifier=f"common-{c['storey']}", RoomTag="K-" + c["storey"], UsableHeight="n/a",
             GrossArea=_num(c["area_m2"]), NetArea=_num(c["area_m2"]))
@@ -190,7 +191,7 @@ def build(project: dict[str, Any], cost_res: dict[str, Any], sch: dict[str, Any]
         n = L(f"Αποκλειστική χρήση {a['id']}", f"Exclusive use {a['id']}")
         space_of[a["id"]] = n
         holder = str(a.get("owner", "")).replace("D", "Δ")
-        add("Space", Name=n, Category=L("Αποκλειστική χρήση ακαλύπτου", "Exclusive use of open space"), FloorName=site_floor,
+        add("Space", Name=n, Category=": ".join(cls.SPACE_CLASS["exclusive"]), FloorName=site_floor,
             Description=L(f"Κήπος/ακάλυπτος σε αποκλειστική χρήση του {holder}", f"Garden/open space in exclusive use of {a.get('owner', '')}"),
             ExtSystem=EXT, ExtObject="IfcSpace", ExtIdentifier=a["id"], RoomTag=a["id"], UsableHeight="n/a", GrossArea=_num(a["area_m2"]),
             NetArea=_num(a["area_m2"]))
@@ -256,7 +257,8 @@ def build(project: dict[str, Any], cost_res: dict[str, Any], sch: dict[str, Any]
         tk, tname, cat, comp, sysk = type_for(e)
         if not tk:
             continue
-        t = types.setdefault(tk, {"name": tname, "cat": cat, "comp": comp, "els": [], "cost": 0.0, "mat": e.get("material") or "n/a", "pr": e.get("props") or {}})
+        t = types.setdefault(tk, {"name": tname, "cat": cat, "comp": comp, "els": [], "cost": 0.0, "mat": e.get("material") or "n/a", "pr": e.get("props") or {},
+                                  "cls": cls.classify(e)})
         t["els"].append(e)
         t["cost"] += alloc.get(e["id"], {}).get("cost", 0.0)
         systems.setdefault(sysk, (L({"envelope": "Κέλυφος (κουφώματα, κιγκλιδώματα, επενδύσεις)", "access": "Είσοδοι και πόρτες", "site": "Περιβάλλων χώρος"}[sysk],
@@ -267,12 +269,12 @@ def build(project: dict[str, Any], cost_res: dict[str, Any], sch: dict[str, Any]
         c = comp_by.get(t["comp"], {})
         pr = t["pr"]
         n_el = len(t["els"])
-        add("Type", Name=t["name"], Category=t["cat"], Description=t["name"] + (f" – U={pr['U']} W/m²K" if pr.get("U") else ""),
+        add("Type", Name=t["name"], Category=": ".join(t["cls"]["uniclass_ss"]), Description=t["name"] + (f" – U={pr['U']} W/m²K" if pr.get("U") else ""),
             AssetType="Fixed", Manufacturer=CREATOR, ModelNumber="n/a", WarrantyGuarantorParts=CREATOR, WarrantyDurationParts="n/a",
             WarrantyGuarantorLabor=CREATOR, WarrantyDurationLabor="n/a", WarrantyDurationUnit="Year", ExtSystem=EXT, ExtObject="IfcTypeObject",
-            ExtIdentifier=tk, ReplacementCost=round(t["cost"] / max(1, n_el), 2), ExpectedLife=c.get("replace_every") or 50, DurationUnit="Year",
+            ExtIdentifier=tk, ReplacementCost=round(t["cost"] / max(1, n_el), 2), ModelReference=" ".join(t["cls"]["omniclass"]), ExpectedLife=c.get("replace_every") or 50, DurationUnit="Year",
             WarrantyDescription=L("Κατά τη σύμβαση κατασκευής", "As per the construction contract"),
-            NominalLength="n/a", NominalWidth=pr.get("w_m", "n/a"), NominalHeight=pr.get("h_m", "n/a"), ModelReference="n/a", Shape="n/a",
+            NominalLength="n/a", NominalWidth=pr.get("w_m", "n/a"), NominalHeight=pr.get("h_m", "n/a"), Shape="n/a",
             Size="n/a", Color=pr.get("color", "n/a"), Finish="n/a", Grade="n/a", Material=t["mat"], Constituents="n/a", Features="n/a",
             AccessibilityPerformance="n/a", CodePerformance=(f"U={pr['U']} W/m²K (ΚΕΝΑΚ)" if pr.get("U") else "n/a"),
             SustainabilityPerformance="n/a")
@@ -282,8 +284,11 @@ def build(project: dict[str, Any], cost_res: dict[str, Any], sch: dict[str, Any]
             end = max((task_of[i]["end_week"] for i in tids if i in task_of), default=sch.get("weeks") or 47)
             add("Component", Name=f"{e['id']} {e['name']}", TypeName=t["name"], Space=space_for(e), Description=e["name"],
                 ExtSystem=EXT, ExtObject=e.get("ifc_class") or "IfcBuildingElementProxy", ExtIdentifier=element_guid(e["id"]),
-                SerialNumber="n/a", InstallationDate=week_date(end), WarrantyStartDate=handover.isoformat(), TagNumber=e["id"], BarCode="n/a",
+                SerialNumber="n/a", InstallationDate=week_date(end), WarrantyStartDate=handover.isoformat(), TagNumber=cls.classify(e)["code"], BarCode="n/a",
                 AssetIdentifier=e["id"])
+            add("Attribute", Name="LOD", Category=L("Επίπεδο λεπτομέρειας", "Level of development"), SheetName="Component", RowName=f"{e['id']} {e['name']}",
+                Value=t["cls"]["lod"], Unit="n/a", ExtSystem=EXT, ExtObject="IfcPropertySingleValue", ExtIdentifier=f"{e['id']}.lod",
+                Description="BIMForum LOD Specification", AllowedValues="100,200,300,350,400,500")
             b = e.get("bbox")
             if b:
                 add("Coordinate", Name=f"{e['id']} {e['name']}", Category="point", SheetName="Component", RowName=f"{e['id']} {e['name']}",
@@ -308,12 +313,13 @@ def build(project: dict[str, Any], cost_res: dict[str, Any], sch: dict[str, Any]
         c = comp_by.get(a["component"], {})
         tname = L(a["el"], a["en"])
         cost = sl_cost.get(a["component"])
-        add("Type", Name=tname, Category=L("Σύστημα κτιρίου", "Building system"), Description=tname, AssetType="Fixed", Manufacturer=CREATOR,
+        ac = cls.ASSET_CLASS.get(a["component"])
+        add("Type", Name=tname, Category=(": ".join(ac[1]) if ac else L("Σύστημα κτιρίου", "Building system")), Description=tname, AssetType="Fixed", Manufacturer=CREATOR,
             ModelNumber="n/a", WarrantyGuarantorParts=CREATOR, WarrantyDurationParts="n/a", WarrantyGuarantorLabor=CREATOR,
             WarrantyDurationLabor="n/a", WarrantyDurationUnit="Year", ExtSystem=EXT, ExtObject="IfcTypeObject", ExtIdentifier="asset-" + a["id"],
             ReplacementCost=cost if cost is not None else "n/a", ExpectedLife=c.get("replace_every") or 50, DurationUnit="Year",
             WarrantyDescription=L("Κατά τη σύμβαση κατασκευής", "As per the construction contract"), NominalLength="n/a", NominalWidth="n/a",
-            NominalHeight="n/a", ModelReference="n/a", Shape="n/a", Size="n/a", Color="n/a", Finish="n/a", Grade="n/a", Material="n/a",
+            NominalHeight="n/a", ModelReference=(" ".join(ac[2]) if ac else "n/a"), Shape="n/a", Size="n/a", Color="n/a", Finish="n/a", Grade="n/a", Material="n/a",
             Constituents="n/a", Features="n/a", AccessibilityPerformance="n/a", CodePerformance="; ".join(sorted({t['basis'] for t in a['tasks'] if t.get('basis')})) or "n/a",
             SustainabilityPerformance="n/a")
         if a["where"] == "private":

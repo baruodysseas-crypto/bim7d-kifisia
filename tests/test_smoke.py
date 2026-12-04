@@ -664,4 +664,33 @@ def test_cobie_handover_workbook():
     # the components of the model carry the IFC GlobalId of the same element in the IFC4 export
     from app.ifc_export import element_guid
     win = next(c for c in comps if c[7] == "IfcWindow")
-    assert win[8] == element_guid(win[12])
+    assert win[8] == element_guid(win[14]) and win[12].startswith("KIF-")
+
+
+def test_lod_and_classification():
+    c = client.get(f"/api/projects/{PID}/classification?lang=en").json()
+    cats = {r["category"]: r for r in c["rows"]}
+    assert cats["frame"]["lod"] == 300 and cats["openings"]["lod"] == 300 and cats["furniture"]["lod"] == 100 and cats["mep"]["lod"] == 100
+    assert c["building"]["uniclass"][0] == "En_45_10_47"
+    els = client.get(f"/api/projects/{PID}/elements").json()["elements"]
+    assert all(e["code"].startswith("KIF-") and e["uniclass"].startswith("Ss_") and e["omniclass"].startswith("21-") and e["lod"] in (100, 200, 300) for e in els)
+    assert len({e["code"] for e in els}) == len(els)                        # element codes are unique
+    col = next(e for e in els if e["kind"] == "column")
+    assert col["uniclass"].startswith("Ss_20_30_75_70") and col["omniclass"].startswith("21-02 10 10 10")
+    win = next(e for e in els if e["kind"] == "window")
+    assert win["uniclass"].startswith("Ss_25_30_95_95") and "-WIN-" in win["code"]
+
+
+def test_ifc_carries_classification_and_lod(tmp_path):
+    ifcopenshell = pytest.importorskip("ifcopenshell")
+    import ifcopenshell.util.classification as uc
+    import ifcopenshell.util.element as ue
+    f_ = tmp_path / "m.ifc"
+    f_.write_bytes(client.get(f"/api/projects/{PID}/model.ifc?lang=en").content)
+    f = ifcopenshell.open(str(f_))
+    assert {c.Name for c in f.by_type("IfcClassification")} >= {"Uniclass 2015", "OmniClass Table 21 – Elements"}
+    col = f.by_type("IfcColumn")[0]
+    ids = {r.Identification for r in uc.get_references(col)}
+    assert "Ss_20_30_75_70" in ids and "21-02 10 10 10" in ids
+    ps = ue.get_psets(col)["BIM7D_Lifecycle"]
+    assert ps["LOD"] == 300 and ps["ElementCode"].startswith("KIF-")

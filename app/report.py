@@ -567,7 +567,7 @@ def _risk_charts(risk, lang):
 
 
 # ------------------------------------------------------------------------------------------------
-ALL_SECTIONS = ["summary", "model", "site", "quantities", "cost", "schedule", "energy", "lifecycle", "fm", "hazards", "validation", "assumptions", "references"]
+ALL_SECTIONS = ["summary", "model", "classification", "site", "quantities", "cost", "schedule", "energy", "lifecycle", "fm", "hazards", "validation", "assumptions", "references"]
 
 
 def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any], lang: str = "el", sections: list[str] | None = None, notes: str = "", author: str = "") -> bytes:
@@ -975,6 +975,24 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
         d.img(_risk_charts(risk, lang), 165)
         rows = [[m["el" if lang == "el" else "en"], E(m["cost_eur"]), E(m["eal_reduction_eur_year"]), E(m["benefit_eur"]), F(m["bcr"], 2) if m["bcr"] is not None else "–"] for m in risk["mitigations"]]
         d.table([T("Μέτρο", "Measure"), T("Κόστος", "Cost"), T("Μείωση EAL/έτος", "EAL reduction/y"), T("Όφελος", "Benefit"), "BCR"], rows, [66, 24, 28, 28, 14])
+        d.story.append(PageBreak())
+
+    # ---- LOD and classification
+    if "classification" in sections:
+        from . import classification as _cls
+        cs = _cls.summary(project, lang)
+        d.H1("Επίπεδο λεπτομέρειας (LOD) και ταξινόμηση", "Level of development (LOD) and classification")
+        d.P(cs["statement"])
+        d.P(T(f"Ταξινόμηση κατά {cs['sources']['uniclass']['name']} ({cs['sources']['uniclass']['edition']}) και {cs['sources']['omniclass']['name']}· "
+              f"κτίριο {cs['building']['uniclass'][0]} {cs['building']['uniclass'][1]}. Κωδικοποίηση στοιχείων KIF-<στάθμη>-<ομάδα>-<αριθμός> (π.χ. KIF-S02-WIN-0090). "
+              "Οι κωδικοί υπάρχουν σε κάθε στοιχείο της εφαρμογής, της εξαγωγής IFC4 (IfcClassificationReference) και του COBie.",
+              f"Classification to {cs['sources']['uniclass']['name']} ({cs['sources']['uniclass']['edition']}) and {cs['sources']['omniclass']['name']}; "
+              f"building {cs['building']['uniclass'][0]} {cs['building']['uniclass'][1]}. Element code KIF-<storey>-<group>-<number> (e.g. KIF-S02-WIN-0090). "
+              "The codes are on every element of the application, the IFC4 export (IfcClassificationReference) and COBie."), "small")
+        d.table([T("Κατηγορία", "Category"), T("Πλήθος", "Count"), "LOD", "Uniclass 2015 (Ss)", "OmniClass 21"],
+                [[r_["name"], str(r_["count"] or "—"), str(r_["lod"]), r_["uniclass"], r_["omniclass"]] for r_ in cs["rows"]], [40, 14, 12, 62, 42])
+        for r_ in cs["rows"]:
+            d.P(f"• <b>{r_['name']} – LOD {r_['lod']}</b>: {r_['what']} <i>({r_['source']})</i>", "small")
         d.story.append(PageBreak())
 
     # ---- validation: model <-> studies of the permit

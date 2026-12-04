@@ -117,10 +117,23 @@ export async function projectView(root) {
   root.append(plansCard);
 
   // open-standard export (IFC4): the model opens in Revit, ArchiCAD, BIMvision, BlenderBIM with its 4D-7D data
+  if (p.element_count) root.append(await lodCard());
   if (p.element_count) root.append(ifcCard());
   // model summary
   root.append(h("div", { class: "card" }, h("h2", {}, T("Στοιχεία μοντέλου ανά τύπο", "Model elements by type")), h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, T("Τύπος", "Type")), h("th", { class: "n" }, T("Πλήθος", "Count")), h("th", { class: "n" }, T("Όγκος m³", "Volume m³")))),
     h("tbody", {}, Object.entries(p.model).map(([k, v]) => h("tr", {}, h("td", {}, h("i", { style: { display: "inline-block", width: "10px", height: "10px", borderRadius: "3px", background: KIND_COLORS[k] || "#ccc", marginRight: "6px" } }), kn(k)), h("td", { class: "n" }, fmt(v.count)), h("td", { class: "n" }, fmt(v.volume_m3, 1))))))));
+}
+
+export async function lodCard() {
+  const c = await api(`/projects/${S.pid}/classification?lang=${S.lang}`);
+  const lodChip = (v) => h("span", { class: "chip", style: { background: v >= 300 ? "#1baf7a" : v >= 200 ? "#2a78d6" : "#8a8a85" } }, "LOD " + v);
+  return h("div", { class: "card" }, h("h2", {}, T("Επίπεδο λεπτομέρειας (LOD) και ταξινόμηση στοιχείων", "Level of development (LOD) and classification")),
+    h("p", { class: "small" }, c.statement),
+    h("p", { class: "small mutedt" }, T(`Ταξινόμηση: ${c.sources.uniclass.name} (${c.sources.uniclass.edition}) και ${c.sources.omniclass.name}. Κτίριο: ${c.building.uniclass[0]} ${c.building.uniclass[1]}. Κωδικοποίηση στοιχείων: KIF-<στάθμη>-<ομάδα>-<αριθμός>, π.χ. KIF-S02-WIN-0090. LOD κατά BIMForum· επίπεδο πληροφορίας κατά EN 17412-1.`,
+      `Classification: ${c.sources.uniclass.name} (${c.sources.uniclass.edition}) and ${c.sources.omniclass.name}. Building: ${c.building.uniclass[0]} ${c.building.uniclass[1]}. Element code: KIF-<storey>-<group>-<number>, e.g. KIF-S02-WIN-0090. LOD per BIMForum; level of information per EN 17412-1.`)),
+    h("div", {}, h("table", {}, h("thead", {}, h("tr", {}, ...[T("Κατηγορία", "Category"), T("Στοιχεία", "Elements"), "LOD", T("Τι περιέχει", "What is modelled"), "Uniclass 2015 (Ss)", "OmniClass 21", T("Πηγή", "Source")].map((x) => h("th", {}, x)))),
+      h("tbody", {}, c.rows.map((r) => h("tr", {}, h("td", {}, h("b", {}, r.name)), h("td", { class: "n" }, String(r.count || "—")), h("td", {}, lodChip(r.lod)), h("td", { class: "small" }, r.what),
+        h("td", { class: "small" }, r.uniclass), h("td", { class: "small" }, r.omniclass), h("td", { class: "small mutedt" }, r.source)))))));
 }
 
 export function ifcCard() {
@@ -225,6 +238,7 @@ export async function modelView(root) {
     if (!id) { info.replaceChildren(T("Κάντε κλικ σε στοιχείο.", "Click an element.")); return; }
     const e = els[id] || (viewer.skeletonOn && viewer.skelEl[id]); if (!e) return; const st = S.project.storeys.find((s) => s.id === e.storey);
     const rows = [[T("Κωδικός", "ID"), id], [T("Όνομα", "Name"), e.name], [T("Τύπος", "Type"), kn(e.kind) + " (" + e.ifc_class + ")"], [T("Όροφος", "Storey"), st ? st[S.lang === "el" ? "name_el" : "name_en"] : "—"], [T("Υλικό", "Material"), e.material], [T("Layer", "Layer"), e.layer], [T("Όγκος", "Volume"), e.volume_m3 != null ? fmt(e.volume_m3, 2) + " m³" : "—"], [T("Επιφάνεια", "Area"), e.area_m2 != null ? fmt(e.area_m2, 2) + " m²" : "—"], [T("Μήκος", "Length"), e.length_m != null ? fmt(e.length_m, 2) + " m" : "—"]];
+    if (e.code) rows.push([T("Κωδικοποίηση", "Element code"), e.code], ["Uniclass 2015", e.uniclass], ["OmniClass 21", e.omniclass], ["LOD", String(e.lod)]);
     if (S.damage && S.damage[id] !== undefined) rows.push([T("Λόγος ζημιάς", "Damage ratio"), pct(S.damage[id], 1)]);
     if (e.exclusive_use) rows.push([T("Αποκλειστική χρήση", "Exclusive use"), e.owner ? `${e.exclusive_use} · ${T("δικαιούχος", "holder")} ${e.owner}` : `${T("όριο", "border")} ${e.exclusive_use}`]);
     info.replaceChildren(h("table", {}, h("tbody", {}, rows.map(([a, b]) => h("tr", {}, h("td", { class: "mutedt" }, a), h("td", {}, b))))));

@@ -299,6 +299,20 @@ def export(project: dict, glb: Path, out: Path, cost_res: dict, schedule_res: di
         v = trimesh.transform_points(m.vertices, Rinv @ T)
         geo[node] = (np.round(v, 4), m.faces)
 
+    from . import classification as _cls
+    cls_src = {k: f.createIfcClassification(v["name"].split(" ")[0] if k == "uniclass" else "CSI", v["edition"], None, v["name"], None, v["location"], None)
+               for k, v in _cls.CLASS_SOURCES.items()}
+    refs: dict[tuple[str, str], Any] = {}
+    ref_objs: dict[tuple[str, str], list] = {}
+
+    def classify_obj(obj: Any, src: str, code: str, title: str) -> None:
+        key = (src, code)
+        if key not in refs:
+            refs[key] = f.createIfcClassificationReference(None, code, title, cls_src[src], None, None)
+        ref_objs.setdefault(key, []).append(obj)
+    classify_obj(bldg, "uniclass", *_cls.BUILDING_CLASS["uniclass"])
+    classify_obj(bldg, "omniclass", *_cls.BUILDING_CLASS["omniclass"])
+
     n_el = 0
     for e in project["elements"]:
         if e["id"] not in geo:
@@ -330,6 +344,10 @@ def export(project: dict, glb: Path, out: Path, cost_res: dict, schedule_res: di
             mats[mname] = ifcopenshell.api.material.add_material(f, name=mname, category=mname)
         ifcopenshell.api.material.assign_material(f, products=[el], type="IfcMaterial", material=mats[mname])
 
+        cl = _cls.classify(e)
+        classify_obj(el, "uniclass", *cl["uniclass_ss"])
+        classify_obj(el, "uniclass", *cl["uniclass_ef"])
+        classify_obj(el, "omniclass", *cl["omniclass"])
         a = alloc.get(e["id"], {"items": [], "cost": 0.0, "frac": {}})
         lf = _life(a["items"], life_comps)
         tasks = sorted({item_task.get(k) for k in a["items"] if item_task.get(k) is not None})
@@ -340,7 +358,9 @@ def export(project: dict, glb: Path, out: Path, cost_res: dict, schedule_res: di
         q = e.get("qty") or {}
         kg = sum(fr * lines_by_key[k]["qty"] * float(co2.get(k, {}).get("kg", 0.0)) for k, fr in a["frac"].items()) * co2_up
         props = {
-            "ElementId": e["id"], "Kind": e["kind"], "Material": mname,
+            "ElementId": e["id"], "ElementCode": cl["code"], "Kind": e["kind"], "Material": mname,
+            "LOD": cl["lod"], "LOD_Basis": "BIMForum LOD Specification; EN 17412-1 level of information need",
+            "Uniclass2015_Ss": " ".join(cl["uniclass_ss"]), "Uniclass2015_EF": " ".join(cl["uniclass_ef"]), "OmniClass21": " ".join(cl["omniclass"]),
             "ConstructionCost_EUR": round(a["cost"], 2),
             "CostItems": ", ".join(a["items"]) or L("κόστος σε επίπεδο κτιρίου", "building-level cost"),
             "ServiceLife_years": int(lf["life"]) if lf["life"] else None,
@@ -375,6 +395,8 @@ def export(project: dict, glb: Path, out: Path, cost_res: dict, schedule_res: di
         zones.setdefault(L(o_el, o_en), []).append(el)
         n_el += 1
 
+    for key, objs in ref_objs.items():
+        f.createIfcRelAssociatesClassification(_guid(), None, None, None, objs, refs[key])
     # one IfcZone per owner (apartment, common parts, exclusive uses)
     for zname, prods in zones.items():
         z = ifcopenshell.api.root.create_entity(f, ifc_class="IfcZone", name=zname)
