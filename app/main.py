@@ -256,6 +256,31 @@ def skeleton_glb(pid: str, request: Request) -> Response:
     return _glb_response(f, request)
 
 
+@app.get("/api/projects/{pid}/model.ifc")
+def model_ifc(pid: str, lang: str = "el") -> Response:
+    """IFC4 export (ISO 16739-1): geometry, materials, quantities and, per element, cost, service life, 4D task and ownership."""
+    from . import ifc_export, lifecycle
+    try:
+        import ifcopenshell  # noqa: F401
+    except ImportError as ex:
+        raise HTTPException(501, "IFC export needs the ifcopenshell package (pip install ifcopenshell)") from ex
+    p = get_project(pid)
+    glb = store.glb_path(pid)
+    if not glb.exists():
+        raise HTTPException(404, "no 3D model")
+    ps = store.price_state()
+    q = analysis.quantities_of(p)["quantities"]
+    c = analysis.cost_of(p, ps, q)
+    sch = analysis.schedule_of(p, c)
+    key = f"{glb.stat().st_mtime_ns}-{round(c['net'])}-{lang}-{store.project_dir(pid).joinpath('project.json').stat().st_mtime_ns}"
+    out = store.project_dir(pid) / f"model_{lang}.ifc"
+    tag = out.with_suffix(".key")
+    if not (out.exists() and tag.exists() and tag.read_text() == key):
+        ifc_export.export(p, glb, out, c, sch, lifecycle.components_with_cost(p, c), lifecycle.load_materials(), lang=lang)
+        tag.write_text(key)
+    return FileResponse(out, media_type="application/x-step", filename=f"{pid}_IFC4.ifc")
+
+
 @app.get("/api/projects/{pid}/skeleton")
 def skeleton_info(pid: str) -> dict[str, Any]:
     get_project(pid)

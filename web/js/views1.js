@@ -1,4 +1,4 @@
-import { S, T, L, api, h, fmt, eur, pct, toast, modal, closeModal, debounce, chart, ax, canvasBox, kpi, numInput, select, field, spinner, PAL } from "./util.js";
+import { S, T, L, api, h, fmt, eur, pct, toast, modal, closeModal, debounce, chart, ax, canvasBox, kpi, numInput, select, field, spinner, download, PAL } from "./util.js";
 import { Viewer, KIND_COLORS, SKEL_COLORS, rampColor } from "./viewer.js";
 import { DamageAnim, VideoRecorder, drawOverlay } from "./anim.js";
 
@@ -116,9 +116,25 @@ export async function projectView(root) {
   plansCard.append(h("h3", {}, T("Έλεγχοι συνέπειας", "Consistency checks")), ...pl.checks.map((c) => h("div", { class: "check" }, h("span", { class: "dot " + c.status }), h("span", {}, c[S.lang]))));
   root.append(plansCard);
 
+  // open-standard export (IFC4): the model opens in Revit, ArchiCAD, BIMvision, BlenderBIM with its 4D-7D data
+  if (p.element_count) root.append(ifcCard());
   // model summary
   root.append(h("div", { class: "card" }, h("h2", {}, T("Στοιχεία μοντέλου ανά τύπο", "Model elements by type")), h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, T("Τύπος", "Type")), h("th", { class: "n" }, T("Πλήθος", "Count")), h("th", { class: "n" }, T("Όγκος m³", "Volume m³")))),
     h("tbody", {}, Object.entries(p.model).map(([k, v]) => h("tr", {}, h("td", {}, h("i", { style: { display: "inline-block", width: "10px", height: "10px", borderRadius: "3px", background: KIND_COLORS[k] || "#ccc", marginRight: "6px" } }), kn(k)), h("td", { class: "n" }, fmt(v.count)), h("td", { class: "n" }, fmt(v.volume_m3, 1))))))));
+}
+
+export function ifcCard() {
+  const msg = h("span", { class: "small mutedt" });
+  const go = (lang) => async (ev) => {
+    ev.target.disabled = true; msg.replaceChildren(spinner(), " " + T("Δημιουργία IFC (≈10–30 δευτ.)…", "Building IFC (≈10–30 s)…"));
+    try { const r = await fetch(`/api/projects/${S.pid}/model.ifc?lang=${lang}`); if (!r.ok) throw new Error(r.statusText); const b = await r.blob(); download(b, `${S.pid}_IFC4_${lang}.ifc`); msg.textContent = "✓ " + T("Το αρχείο κατέβηκε", "File downloaded") + ` (${fmt(b.size / 1048576, 1)} MB)`; }
+    catch (e) { msg.textContent = "✗ " + e.message; }
+    ev.target.disabled = false;
+  };
+  return h("div", { class: "card" }, h("h2", {}, T("Εξαγωγή σε ανοιχτό πρότυπο: IFC4", "Open-standard export: IFC4")),
+    h("p", { class: "small" }, T("Το μοντέλο εξάγεται σε IFC4 (ISO 16739-1) και ανοίγει σε Revit, ArchiCAD, BIMvision, BlenderBIM, Solibri κ.ά. Κάθε στοιχείο έχει τη γεωμετρία του, το υλικό, τις ποσότητες (BaseQuantities) και το σύνολο ιδιοτήτων «BIM7D_Lifecycle»: κόστος κατασκευής του στοιχείου, διάρκεια ζωής και κύκλους συντήρησης, εργασία και εβδομάδες του 4D, ενσωματωμένο άνθρακα και ιδιοκτησία (κοινόχρηστο, διαμέρισμα, αποκλειστική χρήση). Κάθε ιδιοκτησία είναι ζώνη (IfcZone).",
+      "The model is exported to IFC4 (ISO 16739-1) and opens in Revit, ArchiCAD, BIMvision, BlenderBIM, Solibri etc. Every element has its geometry, material, quantities (BaseQuantities) and the property set \"BIM7D_Lifecycle\": construction cost of the element, service life and maintenance cycles, 4D task and weeks, embodied carbon and ownership (common part, apartment, exclusive use). Every property is a zone (IfcZone).")),
+    h("div", { class: "row" }, h("button", { class: "btn", onclick: go("el") }, "⬇ IFC4 (ελληνικά)"), h("button", { class: "btn", onclick: go("en") }, "⬇ IFC4 (English)"), msg));
 }
 
 // the BIM dimensions as the tool uses them, aligned with the literature (Charef et al. 2018 and the standards of each dimension)

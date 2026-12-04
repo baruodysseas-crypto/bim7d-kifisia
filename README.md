@@ -45,7 +45,7 @@
 
 | Διάσταση | Τι σημαίνει | Τι κάνει η εφαρμογή |
 |---|---|---|
-| **3D** | Γεωμετρία | Μοντέλο από τα σχέδια της άδειας, το καθαρό σχέδιο τοιχοποιίας (DXF), το Rhino και τους ξυλοτύπους της στατικής μελέτης |
+| **3D** | Γεωμετρία | Μοντέλο από τα σχέδια της άδειας, το καθαρό σχέδιο τοιχοποιίας (DXF), το Rhino και τους ξυλοτύπους της στατικής μελέτης· **εξαγωγή σε IFC4** με τα δεδομένα 4D–7D κάθε στοιχείου |
 | **4D** | Χρόνος | Χρονοπρόγραμμα κατασκευής (Gantt, κρίσιμη διαδρομή) και διάρκεια ζωής κάθε στοιχείου |
 | **5D** | Κόστος | Προϋπολογισμός με τρέχουσες τιμές αγοράς και κόστος κύκλου ζωής (EN 15459) |
 | **6D** | Βιωσιμότητα | Ενεργειακή κλάση (ΚΕΝΑΚ), μέτρα αναβάθμισης, ανθρακικό αποτύπωμα (EN 15978) |
@@ -123,6 +123,24 @@ Charef κ.ά. (2018): 6D = βιωσιμότητα, 7D = διαχείριση ε�
 |---|---|
 | **Εσωτερικό με έπιπλα (Β΄ όροφος)** ![](docs/img/model_interior.png) | **Ταράτσα Β΄ ορόφου** ![](docs/img/model_terrace.png) |
 | **Σκελετός (φέρων οργανισμός)** ![](docs/img/model_skeleton.png) | **Νυχτερινή άποψη** ![](docs/img/model_night.png) |
+
+## Εξαγωγή σε ανοιχτό πρότυπο (IFC4)
+
+Το μοντέλο εξάγεται σε **IFC4** (ISO 16739-1), ώστε να ανοίγει σε Revit, ArchiCAD, BIMvision, BlenderBIM, Solibri κ.ά.
+(καρτέλα «3D Σχέδια & μοντέλο» → «Εξαγωγή IFC4», ή `GET /api/projects/demo-kifisia/model.ifc?lang=el|en`). Περιέχει:
+
+- τη χωρική δομή Έργο → Οικόπεδο (γεωγραφικό πλάτος/μήκος, αληθής βορράς) → Κτίριο → 5 στάθμες·
+- κάθε στοιχείο στην κλάση του (IfcWall, IfcColumn, IfcBeam, IfcSlab, IfcWindow, IfcDoor, IfcStair, IfcRailing …) με γεωμετρία,
+  υλικό (IfcMaterial) και ποσότητες (BaseQuantities)·
+- σε κάθε στοιχείο το σύνολο ιδιοτήτων **`BIM7D_Lifecycle`**: κόστος κατασκευής του στοιχείου (καθαρό, με γενικά έξοδα και όφελος),
+  εργασίες τιμολογίου, διάρκεια ζωής και κύκλοι αντικατάστασης/συντήρησης, εργασία και εβδομάδες του 4D, ενσωματωμένος άνθρακας,
+  **ιδιοκτησία** (κοινόχρηστο, διαμέρισμα Δ1–Δ5, αποκλειστική χρήση ΑΧ), και `Pset_ServiceLife`·
+- κάθε ιδιοκτησία ως ζώνη (**IfcZone**), για φιλτράρισμα ανά ιδιοκτήτη·
+- στο κτίριο τα στοιχεία της άδειας και τα κόστη που δεν ανήκουν σε ένα στοιχείο (εκσκαφές, Η/Μ, ανελκυστήρας, κουζίνες …).
+  Άθροισμα στοιχείων + κόστη κτιρίου = καθαρό κόστος κατασκευής.
+
+Ο κανόνας ιδιοκτησίας ακολουθεί τη διηρημένη ιδιοκτησία: φέρων οργανισμός, όψεις, δώμα, κλιμακοστάσιο, υπόγειο και ακάλυπτος
+είναι κοινόχρηστα· κουφώματα, εσωτερικοί τοίχοι, κάγκελα εξωστών, ζαρντινιέρες και έπιπλα ανήκουν στο διαμέρισμα όπου βρίσκονται.
 
 ## Live δεδομένα
 
@@ -218,7 +236,7 @@ building:
 
 | Dimension | What the application does |
 |---|---|
-| **3D** | Model from the permit drawings, the corrected walls drawing (DXF: masonry, RC columns/walls, external insulation), the Rhino model and the formwork drawings; automatic checks (walls into columns, gaps, floating elements); frame view; realistic view with the sun of Kifisia (true north from the cadastre), photoreal capture (path tracing), furnished flats and terraces |
+| **3D** | **IFC4 export** (ISO 16739-1) with the 4D–7D data of every element (cost, service life, 4D task, embodied carbon, ownership), opens in Revit, ArchiCAD, BIMvision; model from the permit drawings, the corrected walls drawing (DXF: masonry, RC columns/walls, external insulation), the Rhino model and the formwork drawings; automatic checks (walls into columns, gaps, floating elements); frame view; realistic view with the sun of Kifisia (true north from the cadastre), photoreal capture (path tracing), furnished flats and terraces |
 | **4D** | Construction schedule (Gantt, critical path, 47 weeks) and service life / replacement cycles of the elements |
 | **5D** | Construction cost from the public works price book with live market indices (≈ €1.62 M excl. VAT) and 50-year life-cycle cost (EN 15459, ≈ €2.54 M present value) |
 | **6D** | Energy class (KENAK, A+), retrofit measures, carbon footprint (EN 15978) |

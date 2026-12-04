@@ -23,7 +23,7 @@
 | three-gpu-pathtracer, three-mesh-bvh | MIT | φωτορεαλιστική λήψη (path tracing) στον browser |
 | Chart.js | MIT | διαγράμματα στον browser |
 | rhino3dm (προαιρετικό) | MIT | ανάγνωση .3dm |
-| ifcopenshell (προαιρετικό) | LGPL-3.0 | ανάγνωση .ifc |
+| ifcopenshell | LGPL-3.0 | ανάγνωση .ifc και εξαγωγή IFC4 |
 
 **Σημείωση για το PyMuPDF:** διατίθεται με GNU AGPL-3.0. Η GPLv3 (ενότητα 13) επιτρέπει τον συνδυασμό με έργο υπό AGPLv3·
 το τμήμα του PyMuPDF διέπεται από την AGPLv3, η οποία απαιτεί να διατίθεται ο πηγαίος κώδικας και στους χρήστες

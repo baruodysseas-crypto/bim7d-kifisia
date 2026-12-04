@@ -614,3 +614,29 @@ def test_references_complete_and_in_readme():
     # everything cited in the README text is in the list
     for cited in ("Charef", "EN 15459", "EN 15978", "ISO 55000", "ISO 31000", "Ambraseys", "Wald", "Lagomarsino", "AS 3959", "ISO 13790"):
         assert any(cited in i["text"] for i in items), cited
+
+
+def test_ifc4_export_with_lifecycle_properties(tmp_path):
+    ifcopenshell = pytest.importorskip("ifcopenshell")
+    import ifcopenshell.util.element as ue
+    r = client.get(f"/api/projects/{PID}/model.ifc?lang=en")
+    assert r.status_code == 200
+    f_ = tmp_path / "m.ifc"
+    f_.write_bytes(r.content)
+    f = ifcopenshell.open(str(f_))
+    assert f.schema == "IFC4"
+    els = f.by_type("IfcElement")
+    p = client.get(f"/api/projects/{PID}").json()
+    assert len(els) == p["meta"].get("element_count", len(els)) or len(els) > 1000
+    assert len(f.by_type("IfcBuildingStorey")) == 5 and len(f.by_type("IfcSite")) == 1
+    col = next(e for e in f.by_type("IfcColumn"))
+    ps = ue.get_psets(col)["BIM7D_Lifecycle"]
+    assert ps["ConstructionCost_EUR"] > 0 and ps["ServiceLife_years"] == 50 and ps["Ownership_en"] == "Common part" and ps["Material"]
+    assert ue.get_material(col) is not None and col.Representation is not None
+    assert any(ue.get_psets(w)["BIM7D_Lifecycle"]["Ownership_en"].startswith("Apartment") for w in f.by_type("IfcWindow"))
+    # element costs + building-level costs = net construction cost
+    tot = sum(ue.get_psets(e).get("BIM7D_Lifecycle", {}).get("ConstructionCost_EUR", 0) for e in els)
+    b = ue.get_psets(f.by_type("IfcBuilding")[0])
+    bl = sum(v for k, v in b["BIM7D_BuildingLevelCosts"].items() if k != "id")
+    assert abs(tot + bl - b["BIM7D_Project"]["ConstructionCostNet_EUR"]) < 5
+    assert {z.Name for z in f.by_type("IfcZone")} >= {"Common part", "Apartment D3"}
