@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 139
+DEMO_REV = 140
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -1976,6 +1976,10 @@ def skeleton_parts(elements: list[dict], meshes: dict[str, trimesh.Trimesh]) -> 
         b = np.array(it["bounds"])
         if it["kind"] == "beam" and b[1][2] - b[0][2] < 0.3:
             it = dict(it, kind="slab", name=it["name"].replace("Beam", "Slab"))   # a 20 cm plate (cantilever balcony slab), not a beam
+        if it["kind"] == "slab":
+            # the Rhino file has the slabs as separate panels between the beams, with gaps between them (user): the floor slabs
+            # are taken whole from the model (outline of the storey, stair and lift openings), see below
+            continue
         ds = dxf.get(it["storey"], [])
         if it["kind"] in ("column", "wall") and ds:
             rect = sbox(b[0][0], b[0][1], b[1][0], b[1][1])
@@ -2048,8 +2052,10 @@ def skeleton_parts(elements: list[dict], meshes: dict[str, trimesh.Trimesh]) -> 
             dz = 0.0
         elif nm.startswith("Roof slab pitched"):
             dz = -0.20                                         # its eaves rest on the flat roof slab (5 cm gap in the model)
-        elif kind == "roof" or (st == attic and not nm.startswith("Floor slab attic")):
+        elif kind == "roof" or st == attic:
             dz = -0.15
+        elif kind == "slab" and nm.startswith("Floor slab"):
+            dz = 0.0                                           # one slab per floor, at the Rhino level (same as the model)
         if dz is None:
             continue
         m = meshes[e["id"]].copy()
