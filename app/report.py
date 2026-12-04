@@ -567,7 +567,7 @@ def _risk_charts(risk, lang):
 
 
 # ------------------------------------------------------------------------------------------------
-ALL_SECTIONS = ["summary", "model", "site", "quantities", "cost", "schedule", "energy", "lifecycle", "fm", "hazards", "assumptions"]
+ALL_SECTIONS = ["summary", "model", "site", "quantities", "cost", "schedule", "energy", "lifecycle", "fm", "hazards", "validation", "assumptions", "references"]
 
 
 def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any], lang: str = "el", sections: list[str] | None = None, notes: str = "", author: str = "") -> bytes:
@@ -977,6 +977,24 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
         d.table([T("Μέτρο", "Measure"), T("Κόστος", "Cost"), T("Μείωση EAL/έτος", "EAL reduction/y"), T("Όφελος", "Benefit"), "BCR"], rows, [66, 24, 28, 28, 14])
         d.story.append(PageBreak())
 
+    # ---- validation: model <-> studies of the permit
+    if "validation" in sections and data.get("validation"):
+        val = data["validation"]
+        d.H1("Επαλήθευση: μοντέλο ↔ μελέτες της άδειας", "Validation: model ↔ permit studies")
+        d.P(T("Τα αποτελέσματα του μοντέλου συγκρίνονται με τα πραγματικά στοιχεία του έργου (προϋπολογισμός της άδειας, χρονοδιάγραμμα εργασιών, μελέτη ΚΕΝΑΚ). "
+              "«Ίδια πηγή»: το μοντέλο παίρνει την τιμή από την ίδια τη μελέτη, άρα η ταύτιση δεν αποτελεί επαλήθευση. Όριο ανοχής ±10 %.",
+              "The model results are compared with the real data of the project (permit budget, works schedule, KENAK study). "
+              "\"Same source\": the model takes the value from the study itself, so agreement is not a validation. Tolerance ±10 %."))
+        st_l = {"ok": T("εντός ±10%", "within ±10%"), "same_source": T("ίδια πηγή", "same source"), "deviation": T("απόκλιση", "deviation"), "pending": T("εκκρεμεί", "pending")}
+        vv = lambda v, n: F(v, n) if isinstance(v, (int, float)) else (v if v is not None else "–")
+        rows = [[f"{x['group']} · " + T(x["el"], x["en"]), f"{vv(x['model'], x['dec'])} {x['unit']}", f"{vv(x['study'], x['dec'])} {x['unit'] if x['study'] is not None else ''}",
+                 "–" if x["deviation_pct"] is None else f"{'+' if x['deviation_pct'] > 0 else ''}{F(x['deviation_pct'], 1)}%", st_l[x["status"]]] for x in val["rows"]]
+        d.table([T("Μέγεθος", "Figure"), T("Μοντέλο", "Model"), T("Μελέτη", "Study"), T("Απόκλιση", "Deviation"), T("Κατάσταση", "Status")], rows, [70, 30, 30, 20, 20])
+        for x in val["rows"]:
+            if x["note_el"] and x["status"] in ("deviation", "same_source", "pending"):
+                d.P(f"• <b>{T(x['el'], x['en'])}</b> ({T(x['source_el'], x['source_en'])}): {T(x['note_el'], x['note_en'])}", "small")
+        d.story.append(PageBreak())
+
     # ---- 9 assumptions
     if "assumptions" in sections:
         d.H1("Παραδοχές, πηγές και περιορισμοί", "Assumptions, sources and limitations")
@@ -1007,6 +1025,17 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
                ("Yahoo Finance – συμβόλαια χαλκού, αλουμινίου, Brent", "Yahoo Finance – copper, aluminium, Brent futures"), ("Μελέτες του έργου: ΚΕΝΑΚ, στατική μελέτη, ξυλότυποι, χρονοδιάγραμμα, πυροπροστασία", "Project studies: KENAK, structural design, formwork, schedule, fire protection")]
         for el, en_ in src:
             d.P("• " + T(el, en_), "small")
+
+    # ---- references (app/data/references.json, the same list as the README)
+    if "references" in sections:
+        import json as _json
+        from xml.sax.saxutils import escape as _esc
+        refs = _json.loads((Path(__file__).parent / "data" / "references.json").read_text(encoding="utf-8"))
+        d.H1("Βιβλιογραφία και πρότυπα", "References and standards")
+        for g in refs["groups"]:
+            d.H2(g["el"], g["en"])
+            for it in g["items"]:
+                d.P(_esc(it["text"]) + f" <i>({T(it['used_el'], it['used_en'])})</i>", "small")
     return d.build()
 
 

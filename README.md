@@ -8,7 +8,10 @@
 > Η πρώτη φόρτωση μπορεί να διαρκέσει έως ένα λεπτό («ξυπνάει» ο διακομιστής).
 > Η δημιουργία του PDF της μελέτης (καρτέλα «PDF») διαρκεί περίπου 40 δευτερόλεπτα· μετά το κλικ περιμένετε να κατέβει το αρχείο.
 
-![Το ψηφιακό δίδυμο του κτιρίου](docs/img/model.png)
+![Περιήγηση: 3D ψηφιακό δίδυμο, 4D κατασκευή εβδομάδα προς εβδομάδα, σκελετός](docs/img/tour.gif)
+
+*Σύντομη περιήγηση στην εφαρμογή (3D → 4D → σκελετός), για να φαίνεται η δουλειά ακόμα κι αν ο δωρεάν διακομιστής αργεί να «ξυπνήσει».
+Short tour of the app (3D → 4D → structural frame), visible even while the free server wakes up.*
 
 *English summary [below](#english-summary).*
 
@@ -29,6 +32,7 @@
 | Πόσα πληρώνει κάθε ιδιοκτησία για τη λειτουργία του κτιρίου; | 7D Διαχείριση εγκαταστάσεων |
 | Πόσο αντέχει σε σεισμό, φωτιά, πλημμύρα και τι ζημιά να περιμένουμε; | 7D Κίνδυνοι & ανθεκτικότητα |
 | Τι λένε τα πραγματικά δεδομένα της περιοχής και της αγοράς σήμερα; | Περιοχή – live δεδομένα, Τιμές |
+| Πόσο συμφωνεί το μοντέλο με τις μελέτες της άδειας; | Επαλήθευση ↔ μελέτες |
 
 Όλα τα αποτελέσματα εξάγονται σε **PDF πλήρους μελέτης**, στα Ελληνικά ή στα Αγγλικά.
 
@@ -52,7 +56,7 @@
 
 Μετά την τρίτη διάσταση δεν υπάρχει ενιαίος ορισμός. Η εφαρμογή ακολουθεί την πλειονότητα των επαγγελματιών στην έρευνα των
 Charef κ.ά. (2018): 6D = βιωσιμότητα, 7D = διαχείριση εγκαταστάσεων. Οι κίνδυνοι κατά τη λειτουργία ανήκουν στο 7D ως διαχείριση
-κινδύνων των περιουσιακών στοιχείων (ISO 55000, ISO 31000).
+κινδύνων των περιουσιακών στοιχείων (ISO 55000, ISO 31000). Πλήρεις παραπομπές: [Βιβλιογραφία](#βιβλιογραφία-και-πρότυπα--references).
 
 ## Βασικά αποτελέσματα για το κτίριο της Κηφισιάς
 
@@ -67,6 +71,37 @@ Charef κ.ά. (2018): 6D = βιωσιμότητα, 7D = διαχείριση ε�
 | Κλίμα της θέσης 1996–2025 | αύξηση θερμοκρασίας **≈ 0,3 °C ανά δεκαετία** |
 
 *Οι τιμές αλλάζουν όταν ανανεώνονται τα live δεδομένα ή οι παραδοχές μέσα στην εφαρμογή.*
+
+## Επαλήθευση: μοντέλο ↔ μελέτες της άδειας
+
+Για να είναι αξιόπιστο ένα εργαλείο, τα αποτελέσματά του πρέπει να συγκρίνονται με τα πραγματικά στοιχεία του έργου.
+Η καρτέλα **«Επαλήθευση ↔ μελέτες»** (και το αντίστοιχο κεφάλαιο του PDF) βάζει δίπλα δίπλα το μοντέλο και τις μελέτες της
+οικοδομικής άδειας 833237, με την απόκλιση %. Όπου το μοντέλο παίρνει την τιμή από την ίδια τη μελέτη, σημειώνεται
+**«ίδια πηγή»**: η ταύτιση είναι εξ ορισμού και δεν μετρά ως επαλήθευση.
+
+<!-- validation:start -->
+| | Μέγεθος | Μοντέλο | Μελέτη (πηγή) | Απόκλιση | |
+|---|---|---:|---|---:|---|
+| 5D | Κόστος κατασκευής (καθαρό, χωρίς ΦΠΑ) | 1 616 116 € | – (Προϋπολογισμός οικοδομικής άδειας 833237) | – | … εκκρεμεί |
+| 4D | Συνολική διάρκεια κατασκευής | 47 εβδ. | 47 εβδ. (Χρονοδιάγραμμα εργασιών της άδειας (Μάρτιος 2023)) | 0,0% | = ίδια πηγή |
+| 4D | Αριθμός εργασιών | 26  | 26 (Χρονοδιάγραμμα εργασιών της άδειας) | 0,0% | = ίδια πηγή |
+| 4D | Φέρων οργανισμός (εβδομάδες) | 6 εβδ. | 6 εβδ. (Χρονοδιάγραμμα της άδειας, εργασία 3) | 0,0% | = ίδια πηγή |
+| 6D | Ενεργειακή κατηγορία | A+  | A+ (Μελέτη ΚΕΝΑΚ της άδειας (τεύχος)) | – | = ίδια πηγή |
+| 6D | Πρωτογενής ενέργεια | 26,2 kWh/m²·έτος | 26,2 kWh/m²·έτος (Μελέτη ΚΕΝΑΚ της άδειας (τεύχος)) | 0,0% | = ίδια πηγή |
+| 6D | Ανάγκη θέρμανσης (μοντέλο ISO 13790 χωρίς βαθμονόμηση) | 19,8 kWh/m²·έτος | 8,8 kWh/m²·έτος (Μελέτη ΚΕΝΑΚ της άδειας (τεύχος), πίνακας 7.1 (απαιτούμενα φορτία)) | +125,0% | ! απόκλιση |
+| 6D | Ανάγκη ψύξης (μοντέλο ISO 13790 χωρίς βαθμονόμηση) | 63,3 kWh/m²·έτος | 50,8 kWh/m²·έτος (Μελέτη ΚΕΝΑΚ της άδειας (τεύχος), πίνακας 7.1 (απαιτούμενα φορτία)) | +24,6% | ! απόκλιση |
+| 6D | Μέσος συντελεστής Um του κελύφους | 0,538 W/m²K | 0,540 W/m²K (Μελέτη ΚΕΝΑΚ της άδειας (τεύχος)) | -0,4% | ✓ εντός ±10% |
+| 6D | Εμβαδόν κουφωμάτων (από το 3D) | 202,9 m² | 189,0 m² (Μελέτη ΚΕΝΑΚ της άδειας (τεύχος)) | +7,4% | ✓ εντός ±10% |
+<!-- validation:end -->
+
+**Γιατί αποκλίνουν:**
+- **Κόστος:** ο προϋπολογισμός της άδειας υπολογίζεται κατά κανόνα με τις ελάχιστες τιμές ανά m² του ΤΕΕ για τα τέλη και τις εισφορές, όχι με τιμές αγοράς.
+  Το μοντέλο κοστολογεί κάθε εργασία από τις ποσότητες του 3D με το τιμολόγιο ΝΕΤ ΟΙΚ και τους δείκτες τιμών, άρα αναμένεται υψηλότερο.
+- **Ανάγκες θέρμανσης και ψύξης:** το ανεξάρτητο μηνιαίο μοντέλο (ISO 13790) θεωρεί συνεχή λειτουργία στους 20 °C / 26 °C σε όλο τον
+  θερμαινόμενο χώρο. Ο ΚΕΝΑΚ (ΤΟΤΕΕ 20701-1) χρησιμοποιεί τυποποιημένο ωράριο και πληρότητα, γι' αυτό δίνει μικρότερες ανάγκες.
+  Η διαφορά είναι ο συντελεστής βαθμονόμησης που εφαρμόζεται στα αποτελέσματα του 6D, ώστε η κλάση να ταυτίζεται με το πιστοποιητικό.
+- **Κουφώματα:** το 3D μετρά όλα τα ανοίγματα των κατόψεων (και του κλιμακοστασίου και του υπογείου), η μελέτη ΚΕΝΑΚ μόνο όσα
+  ανήκουν στο κέλυφος των θερμαινόμενων χώρων.
 
 ## Το τρισδιάστατο μοντέλο
 
@@ -197,8 +232,72 @@ Live data: cadastre parcel, earthquake history (USGS, since 1900), 30-year clima
 or English. The dimensions beyond 3D follow Charef et al. (2018): 6D = sustainability, 7D = facility management; operational
 risks are treated as asset risk management under 7D (ISO 55000, ISO 31000).
 
+**Validation:** the tab "Validation ↔ studies" compares the model with the real documents of the permit (budget, works
+schedule, KENAK energy study) with the deviation %, and marks the values that the model takes from the study itself
+("same source"). Full references (APA 7): [References](#βιβλιογραφία-και-πρότυπα--references).
+
 Run locally: `start.bat` (Windows) / `./start.sh`, or `docker compose up --build`, then open `http://localhost:8000`.
 Licence: GNU GPL v3.
+
+<!-- refs:start -->
+## Βιβλιογραφία και πρότυπα / References
+
+Όλες οι πηγές που χρησιμοποιεί το εργαλείο, με τη χρήση τους στο μοντέλο (στυλ APA 7). The sources used by the tool and what each is used for (APA 7 style).
+
+### BIM και διαστάσεις του / BIM and its dimensions
+
+- Charef, R., Alaka, H., & Emmitt, S. (2018). Beyond the third dimension of BIM: A systematic review of literature and assessment of professional views. Journal of Building Engineering, 19, 242–257. <https://doi.org/10.1016/j.jobe.2018.04.028> — *ορισμός διαστάσεων 4D–7D / definition of the 4D–7D dimensions*
+- ISO. (2018). ISO 19650-1:2018 Organization and digitization of information about buildings and civil engineering works, including building information modelling (BIM) – Information management using building information modelling – Part 1: Concepts and principles. International Organization for Standardization. — *διαχείριση πληροφορίας BIM / BIM information management*
+- ISO. (2018). ISO 16739-1:2018 Industry Foundation Classes (IFC) for data sharing in the construction and facility management industries – Part 1: Data schema. International Organization for Standardization. — *IFC (ταξινόμηση στοιχείων) / IFC (element classes)*
+
+### 5D – Κόστος και κόστος κύκλου ζωής / 5D – Cost and life-cycle cost
+
+- CEN. (2017). EN 15459-1:2017 Energy performance of buildings – Economic evaluation procedure for energy systems in buildings – Part 1: Calculation procedures. European Committee for Standardization. — *κόστος κύκλου ζωής, προεξόφληση / life-cycle cost, discounting*
+- ISO. (2017). ISO 15686-5:2017 Buildings and constructed assets – Service life planning – Part 5: Life-cycle costing. International Organization for Standardization. — *κοστολόγηση κύκλου ζωής / life-cycle costing*
+- ISO. (2011). ISO 15686-1:2011 Buildings and constructed assets – Service life planning – Part 1: General principles and framework. International Organization for Standardization. — *διάρκεια ζωής δομικών στοιχείων / service life of components*
+- Υπουργείο Υποδομών, Μεταφορών και Δικτύων. (2013). Ενιαία τιμολόγια εργασιών δημοσίων έργων – Οικοδομικά (ΝΕΤ ΟΙΚ) (ΦΕΚ Β΄ 363/19.02.2013). — *τιμολόγιο βάσης εργασιών / base price book of the work items*
+- ΕΛΣΤΑΤ – Ελληνική Στατιστική Αρχή. (2026). Δείκτης τιμών υλικών κατασκευής νέων κτιρίων κατοικιών (μηνιαία έρευνα). <https://www.statistics.gr> — *δείκτες τιμών υλικών / material price indices*
+
+### 6D – Ενέργεια και βιωσιμότητα / 6D – Energy and sustainability
+
+- ISO. (2008). ISO 13790:2008 Energy performance of buildings – Calculation of energy use for space heating and cooling. International Organization for Standardization. (Αντικαταστάθηκε από ISO 52016-1:2017 / superseded by ISO 52016-1:2017.) — *μηνιαίο ενεργειακό ισοζύγιο / monthly energy balance*
+- ISO. (2017). ISO 52000-1:2017 Energy performance of buildings – Overarching EPB assessment – Part 1: General framework and procedures. International Organization for Standardization. — *πλαίσιο ενεργειακής απόδοσης / energy performance framework*
+- Υπουργείο Περιβάλλοντος και Ενέργειας. (2017). Έγκριση Κανονισμού Ενεργειακής Απόδοσης Κτιρίων (ΚΕΝΑΚ) (Υ.Α. ΔΕΠΕΑ/οικ.178581, ΦΕΚ Β΄ 2367/12.07.2017). — *ενεργειακή κατάταξη / energy class*
+- ΤΕΕ – Τεχνικό Επιμελητήριο Ελλάδας. (2017). ΤΟΤΕΕ 20701-1/2017: Αναλυτικές εθνικές προδιαγραφές παραμέτρων για τον υπολογισμό της ενεργειακής απόδοσης κτιρίων και την έκδοση του πιστοποιητικού ενεργειακής απόδοσης. ΤΕΕ. — *παράμετροι υπολογισμού ΚΕΝΑΚ / KENAK calculation parameters*
+- CEN. (2011). EN 15978:2011 Sustainability of construction works – Assessment of environmental performance of buildings – Calculation method. European Committee for Standardization. — *αποτύπωμα άνθρακα κύκλου ζωής (στάδια A–D) / whole-life carbon (stages A–D)*
+- Jones, C., & Hammond, G. (2019). Inventory of Carbon and Energy (ICE) database, version 3.0. Circular Ecology & University of Bath. — *συντελεστές ενσωματωμένου άνθρακα / embodied-carbon factors*
+- Hersbach, H., Bell, B., Berrisford, P., et al. (2020). The ERA5 global reanalysis. Quarterly Journal of the Royal Meteorological Society, 146(730), 1999–2049. <https://doi.org/10.1002/qj.3803> — *ιστορικό κλίματος της θέσης (Open-Meteo) / climate history of the site (Open-Meteo)*
+
+### 7D – Διαχείριση εγκαταστάσεων, περιουσιακών στοιχείων και κινδύνων / 7D – Facility, asset and risk management
+
+- ISO. (2024). ISO 55000:2024 Asset management – Vocabulary, overview and principles. International Organization for Standardization. — *διαχείριση περιουσιακών στοιχείων / asset management*
+- ISO. (2018). ISO 41001:2018 Facility management – Management systems – Requirements with guidance for use. International Organization for Standardization. — *διαχείριση εγκαταστάσεων / facility management*
+- ISO. (2018). ISO 31000:2018 Risk management – Guidelines. International Organization for Standardization. — *διαχείριση κινδύνων / risk management*
+
+### 7D – Σεισμός, φωτιά, πλημμύρα / 7D – Earthquake, fire, flood
+
+- Ambraseys, N. N., Simpson, K. A., & Bommer, J. J. (1996). Prediction of horizontal response spectra in Europe. Earthquake Engineering & Structural Dynamics, 25(4), 371–400. <https://doi.org/10.1002/(SICI)1096-9845(199604)25:4%3C371::AID-EQE550%3E3.0.CO;2-A> — *φασματικές επιταχύνσεις από Ms και απόσταση / spectral accelerations from Ms and distance*
+- Wald, D. J., Quitoriano, V., Heaton, T. H., & Kanamori, H. (1999). Relationships between peak ground acceleration, peak ground velocity, and Modified Mercalli Intensity in California. Earthquake Spectra, 15(3), 557–564. <https://doi.org/10.1193/1.1586058> — *PGA → ένταση MMI / PGA → MMI intensity*
+- Lagomarsino, S., & Giovinazzi, S. (2006). Macroseismic and mechanical models for the vulnerability and damage assessment of current buildings. Bulletin of Earthquake Engineering, 4(4), 415–443. <https://doi.org/10.1007/s10518-006-9024-z> — *καμπύλες τρωτότητας, βαθμοί βλάβης / vulnerability curves, damage grades*
+- CEN. (2004). EN 1998-1:2004 Eurocode 8: Design of structures for earthquake resistance – Part 1: General rules, seismic actions and rules for buildings. European Committee for Standardization. — *φάσμα σχεδιασμού, σεισμική δράση / design spectrum, seismic action*
+- CEN. (2005). EN 1998-3:2005 Eurocode 8: Design of structures for earthquake resistance – Part 3: Assessment and retrofitting of buildings. European Committee for Standardization. — *αποτίμηση υφιστάμενων κτιρίων / assessment of existing buildings*
+- ΟΑΣΠ. (2003). Ελληνικός Αντισεισμικός Κανονισμός ΕΑΚ 2000 (με τις τροποποιήσεις του 2003). Οργανισμός Αντισεισμικού Σχεδιασμού και Προστασίας. — *σεισμικές ζώνες, κανονισμός σχεδιασμού του κτιρίου / seismic zones, design code of the building*
+- ΟΑΣΠ. (2017). Κανονισμός Επεμβάσεων σε κτίρια από οπλισμένο σκυρόδεμα (ΚΑΝ.ΕΠΕ.), 2η αναθεώρηση (ΦΕΚ Β΄ 2984/30.08.2017). — *αποτίμηση φέρουσας ικανότητας / capacity assessment*
+- CEN. (2002). EN 1990:2002 Eurocode – Basis of structural design. European Committee for Standardization. — *συνδυασμοί δράσεων / load combinations*
+- CEN. (2002). EN 1991-1-2:2002 Eurocode 1: Actions on structures – Part 1-2: General actions – Actions on structures exposed to fire. European Committee for Standardization. — *παραμετρική πυρκαγιά, ισοδύναμη διάρκεια / parametric fire, equivalent time*
+- CEN. (2004). EN 1992-1-2:2004 Eurocode 2: Design of concrete structures – Part 1-2: General rules – Structural fire design. European Committee for Standardization. — *πυραντίσταση στοιχείων σκυροδέματος / fire resistance of concrete members*
+- ISO. (1999). ISO 834-1:1999 Fire-resistance tests – Elements of building construction – Part 1: General requirements. International Organization for Standardization. — *πρότυπη καμπύλη πυρκαγιάς / standard fire curve*
+- Byram, G. M. (1959). Combustion of forest fuels. In K. P. Davis (Ed.), Forest fire: Control and use (pp. 61–89). McGraw-Hill. — *μήκος φλόγας δασικής πυρκαγιάς / wildfire flame length*
+- Standards Australia. (2018). AS 3959:2018 Construction of buildings in bushfire-prone areas. Standards Australia. — *κατηγορίες έκθεσης BAL σε δασική πυρκαγιά / BAL exposure levels to wildfire*
+- Huizinga, J., de Moel, H., & Szewczyk, W. (2017). Global flood depth-damage functions: Methodology and the database with guidelines (JRC Technical Report EUR 28552 EN). Publications Office of the European Union. <https://doi.org/10.2760/16510> — *καμπύλες βάθους–ζημιάς πλημμύρας (JRC) / flood depth–damage curves (JRC)*
+
+### Δεδομένα του έργου και ανοιχτά δεδομένα / Project data and open data
+
+- ΥΔΟΜ Δήμου Κηφισιάς. (2023). Οικοδομική άδεια 833237/18.10.2023: Ανέγερση νέας τριώροφης οικοδομής με υπόγειο, οδός Ποταμού 4, Νέα Κηφισιά (αρχιτεκτονικά, στατική μελέτη, μελέτη ΚΕΝΑΚ, χρονοδιάγραμμα εργασιών). ΤΕΕ e-Άδειες. — *σχέδια, εμβαδά, χρονοδιάγραμμα, μελέτες / drawings, areas, schedule, studies*
+- U.S. Geological Survey. (2026). Earthquake Catalog (ComCat), FDSN event web service. <https://earthquake.usgs.gov/fdsnws/event/1/> — *κατάλογος ιστορικών σεισμών / catalogue of historical earthquakes*
+- Eurostat. (2026). Construction producer prices or costs, new residential buildings – quarterly data (sts_copi_q). <https://ec.europa.eu/eurostat> — *δείκτης κόστους κατασκευής / construction cost index*
+
+<!-- refs:end -->
 
 ## Άδεια
 

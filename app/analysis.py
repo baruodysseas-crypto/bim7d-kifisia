@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from . import cost, energy, fm, hazards, lifecycle, prices, quantities, schedule
+from . import cost, energy, fm, hazards, lifecycle, prices, quantities, schedule, validation
 
 
 def settings(project: dict[str, Any]) -> dict[str, Any]:
@@ -53,6 +53,15 @@ def energy_of(project: dict[str, Any], q: dict[str, float], pstate: dict[str, An
     return energy.study(project, sel, index_ratio=ratio, preset=preset, quantities=q)
 
 
+def validation_of(project: dict[str, Any], q: dict[str, float], c: dict[str, Any], sch: dict[str, Any], en: dict[str, Any]) -> dict[str, Any]:
+    """Model <-> study table; reference values edited in the UI (settings.study_reference) override those of the project."""
+    p = dict(project)
+    ref = dict(project.get("study_reference") or {})
+    ref.update({k: v for k, v in (settings(project).get("study_reference") or {}).items() if v is not None})
+    p["study_reference"] = ref
+    return validation.compare(p, q, c, sch, en)
+
+
 def lifecycle_of(project: dict[str, Any], cost_res: dict[str, Any], q: dict[str, float], en: dict[str, Any], assumptions: dict[str, Any] | None = None) -> dict[str, Any]:
     a = dict(settings(project).get("lifecycle", {}))
     a.update(assumptions or {})
@@ -87,7 +96,8 @@ def everything(project: dict[str, Any], pstate: dict[str, Any]) -> dict[str, Any
     risk = hazards_summary(project, c, q)
     sens = cost.group_sensitivity(project, q, pstate)
     fmr = fm_of(project, c, lc, risk)
-    return {"fm": fmr, "quantities": qres, "cost": c, "schedule": sch, "monte_carlo": mc, "energy": en, "lifecycle": lc, "seismic": seis, "fire_internal": fire_i, "wildfire": wild,
+    val = validation_of(project, q, c, sch, en)
+    return {"validation": val, "fm": fmr, "quantities": qres, "cost": c, "schedule": sch, "monte_carlo": mc, "energy": en, "lifecycle": lc, "seismic": seis, "fire_internal": fire_i, "wildfire": wild,
             "flood": fl, "risk": risk, "sensitivity": sens, "behaviour": prices.describe_behaviour(pstate)}
 
 

@@ -1,0 +1,105 @@
+{
+  "_note": "Βιβλιογραφία και πρότυπα που χρησιμοποιεί το εργαλείο (στυλ APA 7). Πηγή για την ενότητα «Βιβλιογραφία» του README και του PDF. / References and standards used by the tool (APA 7 style); source of the References section of the README and the PDF.",
+  "groups": [
+    {
+      "id": "bim", "el": "BIM και διαστάσεις του", "en": "BIM and its dimensions",
+      "items": [
+        {"key": "Charef2018", "used_el": "ορισμός διαστάσεων 4D–7D", "used_en": "definition of the 4D–7D dimensions",
+         "text": "Charef, R., Alaka, H., & Emmitt, S. (2018). Beyond the third dimension of BIM: A systematic review of literature and assessment of professional views. Journal of Building Engineering, 19, 242–257. https://doi.org/10.1016/j.jobe.2018.04.028"},
+        {"key": "ISO19650", "used_el": "διαχείριση πληροφορίας BIM", "used_en": "BIM information management",
+         "text": "ISO. (2018). ISO 19650-1:2018 Organization and digitization of information about buildings and civil engineering works, including building information modelling (BIM) – Information management using building information modelling – Part 1: Concepts and principles. International Organization for Standardization."},
+        {"key": "ISO16739", "used_el": "IFC (ταξινόμηση στοιχείων)", "used_en": "IFC (element classes)",
+         "text": "ISO. (2018). ISO 16739-1:2018 Industry Foundation Classes (IFC) for data sharing in the construction and facility management industries – Part 1: Data schema. International Organization for Standardization."}
+      ]
+    },
+    {
+      "id": "cost", "el": "5D – Κόστος και κόστος κύκλου ζωής", "en": "5D – Cost and life-cycle cost",
+      "items": [
+        {"key": "EN15459", "used_el": "κόστος κύκλου ζωής, προεξόφληση", "used_en": "life-cycle cost, discounting",
+         "text": "CEN. (2017). EN 15459-1:2017 Energy performance of buildings – Economic evaluation procedure for energy systems in buildings – Part 1: Calculation procedures. European Committee for Standardization."},
+        {"key": "ISO15686-5", "used_el": "κοστολόγηση κύκλου ζωής", "used_en": "life-cycle costing",
+         "text": "ISO. (2017). ISO 15686-5:2017 Buildings and constructed assets – Service life planning – Part 5: Life-cycle costing. International Organization for Standardization."},
+        {"key": "ISO15686-1", "used_el": "διάρκεια ζωής δομικών στοιχείων", "used_en": "service life of components",
+         "text": "ISO. (2011). ISO 15686-1:2011 Buildings and constructed assets – Service life planning – Part 1: General principles and framework. International Organization for Standardization."},
+        {"key": "NETOIK", "used_el": "τιμολόγιο βάσης εργασιών", "used_en": "base price book of the work items",
+         "text": "Υπουργείο Υποδομών, Μεταφορών και Δικτύων. (2013). Ενιαία τιμολόγια εργασιών δημοσίων έργων – Οικοδομικά (ΝΕΤ ΟΙΚ) (ΦΕΚ Β΄ 363/19.02.2013)."},
+        {"key": "ELSTAT", "used_el": "δείκτες τιμών υλικών", "used_en": "material price indices",
+         "text": "ΕΛΣΤΑΤ – Ελληνική Στατιστική Αρχή. (2026). Δείκτης τιμών υλικών κατασκευής νέων κτιρίων κατοικιών (μηνιαία έρευνα). https://www.statistics.gr"}
+      ]
+    },
+    {
+      "id": "energy", "el": "6D – Ενέργεια και βιωσιμότητα", "en": "6D – Energy and sustainability",
+      "items": [
+        {"key": "ISO13790", "used_el": "μηνιαίο ενεργειακό ισοζύγιο", "used_en": "monthly energy balance",
+         "text": "ISO. (2008). ISO 13790:2008 Energy performance of buildings – Calculation of energy use for space heating and cooling. International Organization for Standardization. (Αντικαταστάθηκε από ISO 52016-1:2017 / superseded by ISO 52016-1:2017.)"},
+        {"key": "ISO52000", "used_el": "πλαίσιο ενεργειακής απόδοσης", "used_en": "energy performance framework",
+         "text": "ISO. (2017). ISO 52000-1:2017 Energy performance of buildings – Overarching EPB assessment – Part 1: General framework and procedures. International Organization for Standardization."},
+        {"key": "KENAK", "used_el": "ενεργειακή κατάταξη", "used_en": "energy class",
+         "text": "Υπουργείο Περιβάλλοντος και Ενέργειας. (2017). Έγκριση Κανονισμού Ενεργειακής Απόδοσης Κτιρίων (ΚΕΝΑΚ) (Υ.Α. ΔΕΠΕΑ/οικ.178581, ΦΕΚ Β΄ 2367/12.07.2017)."},
+        {"key": "TOTEE20701", "used_el": "παράμετροι υπολογισμού ΚΕΝΑΚ", "used_en": "KENAK calculation parameters",
+         "text": "ΤΕΕ – Τεχνικό Επιμελητήριο Ελλάδας. (2017). ΤΟΤΕΕ 20701-1/2017: Αναλυτικές εθνικές προδιαγραφές παραμέτρων για τον υπολογισμό της ενεργειακής απόδοσης κτιρίων και την έκδοση του πιστοποιητικού ενεργειακής απόδοσης. ΤΕΕ."},
+        {"key": "EN15978", "used_el": "αποτύπωμα άνθρακα κύκλου ζωής (στάδια A–D)", "used_en": "whole-life carbon (stages A–D)",
+         "text": "CEN. (2011). EN 15978:2011 Sustainability of construction works – Assessment of environmental performance of buildings – Calculation method. European Committee for Standardization."},
+        {"key": "ICE", "used_el": "συντελεστές ενσωματωμένου άνθρακα", "used_en": "embodied-carbon factors",
+         "text": "Jones, C., & Hammond, G. (2019). Inventory of Carbon and Energy (ICE) database, version 3.0. Circular Ecology & University of Bath."},
+        {"key": "ERA5", "used_el": "ιστορικό κλίματος της θέσης (Open-Meteo)", "used_en": "climate history of the site (Open-Meteo)",
+         "text": "Hersbach, H., Bell, B., Berrisford, P., et al. (2020). The ERA5 global reanalysis. Quarterly Journal of the Royal Meteorological Society, 146(730), 1999–2049. https://doi.org/10.1002/qj.3803"}
+      ]
+    },
+    {
+      "id": "fm", "el": "7D – Διαχείριση εγκαταστάσεων, περιουσιακών στοιχείων και κινδύνων", "en": "7D – Facility, asset and risk management",
+      "items": [
+        {"key": "ISO55000", "used_el": "διαχείριση περιουσιακών στοιχείων", "used_en": "asset management",
+         "text": "ISO. (2024). ISO 55000:2024 Asset management – Vocabulary, overview and principles. International Organization for Standardization."},
+        {"key": "ISO41001", "used_el": "διαχείριση εγκαταστάσεων", "used_en": "facility management",
+         "text": "ISO. (2018). ISO 41001:2018 Facility management – Management systems – Requirements with guidance for use. International Organization for Standardization."},
+        {"key": "ISO31000", "used_el": "διαχείριση κινδύνων", "used_en": "risk management",
+         "text": "ISO. (2018). ISO 31000:2018 Risk management – Guidelines. International Organization for Standardization."}
+      ]
+    },
+    {
+      "id": "hazards", "el": "7D – Σεισμός, φωτιά, πλημμύρα", "en": "7D – Earthquake, fire, flood",
+      "items": [
+        {"key": "Ambraseys1996", "used_el": "φασματικές επιταχύνσεις από Ms και απόσταση", "used_en": "spectral accelerations from Ms and distance",
+         "text": "Ambraseys, N. N., Simpson, K. A., & Bommer, J. J. (1996). Prediction of horizontal response spectra in Europe. Earthquake Engineering & Structural Dynamics, 25(4), 371–400. https://doi.org/10.1002/(SICI)1096-9845(199604)25:4%3C371::AID-EQE550%3E3.0.CO;2-A"},
+        {"key": "Wald1999", "used_el": "PGA → ένταση MMI", "used_en": "PGA → MMI intensity",
+         "text": "Wald, D. J., Quitoriano, V., Heaton, T. H., & Kanamori, H. (1999). Relationships between peak ground acceleration, peak ground velocity, and Modified Mercalli Intensity in California. Earthquake Spectra, 15(3), 557–564. https://doi.org/10.1193/1.1586058"},
+        {"key": "Lagomarsino2006", "used_el": "καμπύλες τρωτότητας, βαθμοί βλάβης", "used_en": "vulnerability curves, damage grades",
+         "text": "Lagomarsino, S., & Giovinazzi, S. (2006). Macroseismic and mechanical models for the vulnerability and damage assessment of current buildings. Bulletin of Earthquake Engineering, 4(4), 415–443. https://doi.org/10.1007/s10518-006-9024-z"},
+        {"key": "EN1998", "used_el": "φάσμα σχεδιασμού, σεισμική δράση", "used_en": "design spectrum, seismic action",
+         "text": "CEN. (2004). EN 1998-1:2004 Eurocode 8: Design of structures for earthquake resistance – Part 1: General rules, seismic actions and rules for buildings. European Committee for Standardization."},
+        {"key": "EN1998-3", "used_el": "αποτίμηση υφιστάμενων κτιρίων", "used_en": "assessment of existing buildings",
+         "text": "CEN. (2005). EN 1998-3:2005 Eurocode 8: Design of structures for earthquake resistance – Part 3: Assessment and retrofitting of buildings. European Committee for Standardization."},
+        {"key": "EAK2000", "used_el": "σεισμικές ζώνες, κανονισμός σχεδιασμού του κτιρίου", "used_en": "seismic zones, design code of the building",
+         "text": "ΟΑΣΠ. (2003). Ελληνικός Αντισεισμικός Κανονισμός ΕΑΚ 2000 (με τις τροποποιήσεις του 2003). Οργανισμός Αντισεισμικού Σχεδιασμού και Προστασίας."},
+        {"key": "KANEPE", "used_el": "αποτίμηση φέρουσας ικανότητας", "used_en": "capacity assessment",
+         "text": "ΟΑΣΠ. (2017). Κανονισμός Επεμβάσεων σε κτίρια από οπλισμένο σκυρόδεμα (ΚΑΝ.ΕΠΕ.), 2η αναθεώρηση (ΦΕΚ Β΄ 2984/30.08.2017)."},
+        {"key": "EN1990", "used_el": "συνδυασμοί δράσεων", "used_en": "load combinations",
+         "text": "CEN. (2002). EN 1990:2002 Eurocode – Basis of structural design. European Committee for Standardization."},
+        {"key": "EN1991-1-2", "used_el": "παραμετρική πυρκαγιά, ισοδύναμη διάρκεια", "used_en": "parametric fire, equivalent time",
+         "text": "CEN. (2002). EN 1991-1-2:2002 Eurocode 1: Actions on structures – Part 1-2: General actions – Actions on structures exposed to fire. European Committee for Standardization."},
+        {"key": "EN1992-1-2", "used_el": "πυραντίσταση στοιχείων σκυροδέματος", "used_en": "fire resistance of concrete members",
+         "text": "CEN. (2004). EN 1992-1-2:2004 Eurocode 2: Design of concrete structures – Part 1-2: General rules – Structural fire design. European Committee for Standardization."},
+        {"key": "ISO834", "used_el": "πρότυπη καμπύλη πυρκαγιάς", "used_en": "standard fire curve",
+         "text": "ISO. (1999). ISO 834-1:1999 Fire-resistance tests – Elements of building construction – Part 1: General requirements. International Organization for Standardization."},
+        {"key": "Byram1959", "used_el": "μήκος φλόγας δασικής πυρκαγιάς", "used_en": "wildfire flame length",
+         "text": "Byram, G. M. (1959). Combustion of forest fuels. In K. P. Davis (Ed.), Forest fire: Control and use (pp. 61–89). McGraw-Hill."},
+        {"key": "AS3959", "used_el": "κατηγορίες έκθεσης BAL σε δασική πυρκαγιά", "used_en": "BAL exposure levels to wildfire",
+         "text": "Standards Australia. (2018). AS 3959:2018 Construction of buildings in bushfire-prone areas. Standards Australia."},
+        {"key": "Huizinga2017", "used_el": "καμπύλες βάθους–ζημιάς πλημμύρας (JRC)", "used_en": "flood depth–damage curves (JRC)",
+         "text": "Huizinga, J., de Moel, H., & Szewczyk, W. (2017). Global flood depth-damage functions: Methodology and the database with guidelines (JRC Technical Report EUR 28552 EN). Publications Office of the European Union. https://doi.org/10.2760/16510"}
+      ]
+    },
+    {
+      "id": "data", "el": "Δεδομένα του έργου και ανοιχτά δεδομένα", "en": "Project data and open data",
+      "items": [
+        {"key": "Permit833237", "used_el": "σχέδια, εμβαδά, χρονοδιάγραμμα, μελέτες", "used_en": "drawings, areas, schedule, studies",
+         "text": "ΥΔΟΜ Δήμου Κηφισιάς. (2023). Οικοδομική άδεια 833237/18.10.2023: Ανέγερση νέας τριώροφης οικοδομής με υπόγειο, οδός Ποταμού 4, Νέα Κηφισιά (αρχιτεκτονικά, στατική μελέτη, μελέτη ΚΕΝΑΚ, χρονοδιάγραμμα εργασιών). ΤΕΕ e-Άδειες."},
+        {"key": "USGS", "used_el": "κατάλογος ιστορικών σεισμών", "used_en": "catalogue of historical earthquakes",
+         "text": "U.S. Geological Survey. (2026). Earthquake Catalog (ComCat), FDSN event web service. https://earthquake.usgs.gov/fdsnws/event/1/"},
+        {"key": "Eurostat", "used_el": "δείκτης κόστους κατασκευής", "used_en": "construction cost index",
+         "text": "Eurostat. (2026). Construction producer prices or costs, new residential buildings – quarterly data (sts_copi_q). https://ec.europa.eu/eurostat"}
+      ]
+    }
+  ]
+}

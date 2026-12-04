@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 145
+DEMO_REV = 146
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -103,6 +103,9 @@ APARTMENTS = [
 AREAS = {"parking_m2": 184.08, "storage_m2": 96.11, "basement_flat_m2": 64.07, "ground_m2": 241.79, "first_m2": 167.31,
          "second_m2": 185.93, "attic_m2": 133.20, "gfa_total_m2": 1072.49, "height_m": 12.50, "population": 43}
 # data of the coverage/area calculation sheet Δ.01 (permit drawings)
+# budget (προϋπολογισμός) stated on building permit 833237, net, EUR; None until entered
+PERMIT_BUDGET_EUR: float | None = None
+
 PERMIT = {
     "limits": {"coverage_pct": 40.0, "far": 0.50, "far_bonus_pct": 5.0, "volume_factor": 5.0, "height_m": 10.50, "roof_extra_m": 2.00,
                "side_setback_m": 3.025, "green_share_of_uncovered": 2 / 3, "semi_open_pct": 20.0, "balconies_pct": 40.0},
@@ -3148,6 +3151,9 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
         "elements": elements,
         "geometry3d": meta3d,
         "schedule": {"tasks": gantt, "start_date": "2023-04-03"},
+        # reference values of the real studies of the permit, for the "model <-> study" table (app/validation.py)
+        "study_reference": {"permit_budget_eur": PERMIT_BUDGET_EUR, "schedule_weeks": 47, "schedule_tasks": 26,
+                            "kenak": {"class": "A+", "primary_kwh_m2": 26.2, "Um": 0.540, "heating_need_kwh_m2": 8.8, "cooling_need_kwh_m2": 50.8}},
         "layer_map": {},
     }
     project["meta"]["location"]["address"] = "Ποταμού 4, Ο.Τ. 426, Νέα Κηφισιά"

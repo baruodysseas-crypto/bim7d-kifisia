@@ -504,6 +504,18 @@ def get_schedule(pid: str) -> dict[str, Any]:
     return analysis.schedule_of(p, c)
 
 
+@app.get("/api/projects/{pid}/validation")
+def get_validation(pid: str) -> dict[str, Any]:
+    """Model <-> study: cost, time and energy of the model against the permit budget, schedule and KENAK study (deviation %)."""
+    p = get_project(pid)
+    ps = store.price_state()
+    q = analysis.quantities_of(p)["quantities"]
+    c = analysis.cost_of(p, ps, q)
+    sch = analysis.schedule_of(p, c)
+    en = analysis.energy_of(p, q, ps)
+    return analysis.validation_of(p, q, c, sch, en)
+
+
 @app.get("/api/projects/{pid}/schedule/state")
 def get_4d_state(pid: str, week: float = 0) -> dict[str, Any]:
     p = get_project(pid)

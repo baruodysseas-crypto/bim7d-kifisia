@@ -18,6 +18,7 @@ from app.main import app  # noqa: E402
 
 client = TestClient(app)
 PID = "demo-kifisia"
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -584,3 +585,32 @@ def test_ground_levels_meet():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert mod.run() == 0
+
+
+def test_validation_model_vs_studies():
+    v = client.get(f"/api/projects/{PID}/validation").json()
+    rows = {r["en"]: r for r in v["rows"]}
+    assert rows["Total construction time"]["status"] == "same_source" and rows["Total construction time"]["study"] == 47
+    assert rows["Energy class"]["study"] == "A+"
+    assert rows["Mean envelope U-value Um"]["status"] == "ok"                 # consistency of the envelope data with KENAK
+    h = rows["Heating need (ISO 13790 model, uncalibrated)"]
+    assert h["status"] == "deviation" and h["note_en"]                          # every large deviation is explained
+    assert all(r["source_el"] and r["source_en"] for r in v["rows"])
+    # a budget entered in the UI is used for the cost row
+    client.patch(f"/api/projects/{PID}/settings", json={"study_reference": {"permit_budget_eur": 1_000_000}})
+    r = {x["en"]: x for x in client.get(f"/api/projects/{PID}/validation").json()["rows"]}
+    assert r["Construction cost (net, excl. VAT)"]["study"] == 1_000_000 and r["Construction cost (net, excl. VAT)"]["deviation_pct"] is not None
+    client.patch(f"/api/projects/{PID}/settings", json={"study_reference": {"permit_budget_eur": None}})
+
+
+def test_references_complete_and_in_readme():
+    import json
+    refs = json.loads((ROOT / "app/data/references.json").read_text(encoding="utf-8"))
+    items = [i for g in refs["groups"] for i in g["items"]]
+    assert len({i["key"] for i in items}) == len(items) >= 30
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for i in items:
+        assert i["text"][:40].replace("<", "") in readme.replace("<", ""), i["key"]
+    # everything cited in the README text is in the list
+    for cited in ("Charef", "EN 15459", "EN 15978", "ISO 55000", "ISO 31000", "Ambraseys", "Wald", "Lagomarsino", "AS 3959", "ISO 13790"):
+        assert any(cited in i["text"] for i in items), cited
