@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 136
+DEMO_REV = 137
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -496,7 +496,19 @@ def build_parts(members: dict, windows: list[dict]) -> tuple[list[dict], dict]:
             nm = "Retaining wall" if st == "basement" else "External wall"
             if st == "attic":
                 wall_h = ROOF_BACK_Z                                    # white box of the attic, flat top (renders)
-            asm = _wall_assembly(a, b, st_poly, z_floor, wall_h, wall_t, ext_ops, placed, None)
+            core_front = st in ("first", "second") and abs(a[1] - CORE_FRONT_Y) < 1e-6 and abs(b[1] - CORE_FRONT_Y) < 1e-6 \
+                and {round(min(a[0], b[0]), 2), round(max(a[0], b[0]), 2)} == {7.25, 11.05}
+            if core_front:
+                # stairwell front of the 1st / 2nd floor: 15 cm wall in front of the slab edge, y 8.00–8.15 as on the walls drawing
+                # (the same line as the attic stairwell front and the timber panel); built 15 cm inwards and moved out by 15 cm
+                # it stands in front of the slab edge of the floor above, so it runs up to the wall of that floor (no slab over it)
+                asm = _wall_assembly(a, b, st_poly, z_floor, wall_h + (SLAB_T if st == "first" else 0.0), CORE_FRONT_T, ext_ops, placed, None)
+                mv = trimesh.transformations.translation_matrix([0.0, -CORE_FRONT_T, 0.0])
+                asm["wall"].apply_transform(mv)
+                for (m, *_r) in asm["lintels"] + asm["glazing"]:
+                    m.apply_transform(mv)
+            else:
+                asm = _wall_assembly(a, b, st_poly, z_floor, wall_h, wall_t, ext_ops, placed, None)
             add(f"{nm} {st}", f"{'retwall' if st == 'basement' else 'wall'}_{st}", asm["wall"])
             for (m, nme, lay, props) in asm["lintels"] + asm["glazing"]:
                 add(nme, lay.replace("@", st), m, **props)
@@ -882,7 +894,8 @@ def _private_stair(z0, z1, side):
     return trimesh.util.concatenate([_tread_solid(p, t, z0, h) for p, t in st])
 
 
-CORE_ATTIC = (7.25, 8.15, 11.05, 13.10)                      # stairwell above the 2nd floor (no attic floor there)
+CORE_ATTIC = (7.25, 8.15, 11.05, 13.10)
+CORE_FRONT_Y, CORE_FRONT_T = 8.15, 0.15                     # 1st / 2nd floor stairwell front: wall y 8.00–8.15 (walls drawing)                      # stairwell above the 2nd floor (no attic floor there)
 CORE_ROOF_DZ = 1.05                                          # its roof: +11.35 of the drawings = attic floor (+10.30) + 1.05
 ATTIC_UP_X, ATTIC_DN_X = (6.20, 7.00), (5.30, 6.20)       # internal stairs of the 2nd-floor flats up to the attic (Αρχιτεκτονικα.dxf)
 ATTIC_Y0, ATTIC_PIV, ATTIC_TOP = 10.30, (6.15, 12.05), 12.85
@@ -1574,6 +1587,41 @@ def _deck(st: str) -> dict | None:
             "posts": [tuple(r) for r in s["posts"]], "glass": [Polygon(q).buffer(0) for q in s.get("glass", [])]}
 
 
+def _uncovered_outer_walls(st: str, pw: list, partitions: list) -> list[tuple]:
+    """Walls of the walls drawing that lie on the outline (so they are not partitions) but are not covered by the model's external
+    walls, the columns / RC walls or the partitions (user: no wall of the drawing may be missing): the uncovered parts are built as
+    masonry. Openings of the external walls count as covered (the band of the external wall is used, not its mesh)."""
+    from shapely.geometry import box as _b
+    foot = _poly(G[st])
+    t_ext = 0.25 if st == "basement" else 0.30
+    cover = [foot.difference(foot.buffer(-t_ext, join_style=2))] + [_b(*r) for r in partitions]
+    if st in ("first", "second"):
+        cover.append(_b(7.25, CORE_FRONT_Y - CORE_FRONT_T - 0.05, 11.05, CORE_FRONT_Y))     # the stairwell front (see above)
+        cover = [c.difference(_b(6.95, CORE_FRONT_Y, 11.35, CORE_FRONT_Y + 0.30)) if i == 0 else c for i, c in enumerate(cover)]
+    FR = _frame()
+    if FR and st in FR["levels"]:
+        cover += [_clean_poly(c["poly"]) for c in FR["levels"][st]["columns"]]
+    cu = unary_union(cover)
+    inner = foot.buffer(-0.32, join_style=2)
+    out = []
+    for r in pw:
+        if inner.contains(Point((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)):
+            continue
+        rest = _b(*r).difference(cu)
+        for g in getattr(rest, "geoms", [rest]):
+            if g.is_empty or g.geom_type != "Polygon" or g.area < 0.003:
+                continue
+            for q in _rects_of(g):
+                if min(q[2] - q[0], q[3] - q[1]) >= 0.04 and (q[2] - q[0]) * (q[3] - q[1]) >= 0.003:
+                    out.append(tuple(round(v, 4) for v in q))
+    if st in ("first", "second"):
+        # the piers at the ends of the stairwell front reach the inner face of its window frames (as drawn on the 1st floor)
+        for q in ((7.25, CORE_FRONT_Y, 7.35, 8.20), (10.95, CORE_FRONT_Y, 11.05, 8.20)):
+            if not any(abs(q[0] - r[0]) < 1e-6 and abs(q[1] - r[1]) < 1e-6 for r in out):
+                out.append(q)
+    return out
+
+
 def _interior(add, st: str, z_floor: float, z_next: float, meta: dict) -> None:
     """Interior partitions of the floor plan (one element per storey) with their doors, lintels and the masonry above the doors."""
     rects = OPENINGS["partitions"].get(st, [])
@@ -1587,6 +1635,9 @@ def _interior(add, st: str, z_floor: float, z_next: float, meta: dict) -> None:
         hanging = [r for r in rects if abs(r[0] - 9.05) < 0.06 and abs(r[2] - 9.25) < 0.06 and r[1] > 15.2]   # 0.20 wall between Δ1 and Δ2
         rects = [r for r in rects if r not in hanging]
     rects = _joined_partitions(st, rects)
+    # (1st / 2nd floor: the basement walls outside the outline are the light wells and the cour anglaise, built on their own; the
+    # attic stairwell has its own walls)
+    outer_fill = _uncovered_outer_walls(st, pw, rects) if pw is not None and st in ("first", "second") else []
     doors = OPENINGS["doors"].get(st, [])
     if not rects and not doors:
         return
@@ -1596,7 +1647,7 @@ def _interior(add, st: str, z_floor: float, z_next: float, meta: dict) -> None:
     def top_at(x0, x1, y):
         return min(top_flat, _roof_under(x0 + 0.05, y), _roof_under(x1 - 0.05, y)) if st == "attic" else top_flat   # up to the soffit
 
-    for (x0, y0, x1, y1) in rects:
+    for (x0, y0, x1, y1) in rects + outer_fill:
         zt = top_at(x0, x1, (y0 + y1) / 2)
         if zt - z_floor < 0.3:
             continue
