@@ -17,6 +17,8 @@ def markdown() -> str:
     out = ["<!-- refs:start -->", "## Βιβλιογραφία και πρότυπα / References", "",
            "Όλες οι πηγές που χρησιμοποιεί το εργαλείο, με τη χρήση τους στο μοντέλο (στυλ APA 7). "
            "The sources used by the tool and what each is used for (APA 7 style).", ""]
+    if data.get("_verified"):
+        out += ["*" + data["_verified"] + "*", ""]
     for g in data["groups"]:
         out += [f"### {g['el']} / {g['en']}", ""]
         for it in g["items"]:

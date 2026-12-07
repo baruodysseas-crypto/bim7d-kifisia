@@ -305,13 +305,15 @@ Licence: GNU GPL v3.
 
 Όλες οι πηγές που χρησιμοποιεί το εργαλείο, με τη χρήση τους στο μοντέλο (στυλ APA 7). The sources used by the tool and what each is used for (APA 7 style).
 
+*Οι παραπομπές ελέγχθηκαν σε πηγές του διαδικτύου στις 07.12.2026 (εκδότης, τόμος, σελίδες, DOI, αριθμοί ΦΕΚ και αποφάσεων). / References checked against online sources on 2026-12-07 (publisher, volume, pages, DOI, Government Gazette and decision numbers).*
+
 ### BIM και διαστάσεις του / BIM and its dimensions
 
 - Charef, R., Alaka, H., & Emmitt, S. (2018). Beyond the third dimension of BIM: A systematic review of literature and assessment of professional views. Journal of Building Engineering, 19, 242–257. <https://doi.org/10.1016/j.jobe.2018.04.028> — *ορισμός διαστάσεων 4D–7D / definition of the 4D–7D dimensions*
 - ISO. (2018). ISO 19650-1:2018 Organization and digitization of information about buildings and civil engineering works, including building information modelling (BIM) – Information management using building information modelling – Part 1: Concepts and principles. International Organization for Standardization. — *διαχείριση πληροφορίας BIM / BIM information management*
 - ISO. (2018). ISO 16739-1:2018 Industry Foundation Classes (IFC) for data sharing in the construction and facility management industries – Part 1: Data schema. International Organization for Standardization. — *IFC (ταξινόμηση στοιχείων) / IFC (element classes)*
 - BSI. (2014). BS 1192-4:2014 Collaborative production of information – Part 4: Fulfilling employer's information exchange requirements using COBie – Code of practice. British Standards Institution. — *παράδοση δεδομένων διαχείρισης COBie / COBie facility-management handover*
-- BIMForum. (2023). Level of Development (LOD) Specification for Building Information Models, Part I. BIMForum. — *επίπεδο λεπτομέρειας (LOD) στοιχείων / level of development (LOD) of elements*
+- BIMForum. (2023). Level of Development (LOD) Specification, Part I – Version 2023 (10th anniversary edition). BIMForum. <https://bimforum.org/lod> — *επίπεδο λεπτομέρειας (LOD) στοιχείων / level of development (LOD) of elements*
 - CEN. (2020). EN 17412-1:2020 Building Information Modelling – Level of Information Need – Part 1: Concepts and principles. European Committee for Standardization. — *επίπεδο απαιτούμενης πληροφορίας / level of information need*
 - NBS. (2015–2025). Uniclass 2015 classification tables (EF – Elements/functions, Ss – Systems, SL – Spaces/locations, En – Entities). NBS Enterprises. <https://uniclass.thenbs.com> — *ταξινόμηση στοιχείων, συστημάτων και χώρων / classification of elements, systems and spaces*
 - Construction Specifications Institute. (2012). OmniClass Construction Classification System – Table 21: Elements. CSI / CSC (NBIMS-US V3 2.4.4.4). — *ταξινόμηση στοιχείων (Πίνακας 21) / classification of elements (Table 21)*
@@ -321,17 +323,17 @@ Licence: GNU GPL v3.
 - CEN. (2017). EN 15459-1:2017 Energy performance of buildings – Economic evaluation procedure for energy systems in buildings – Part 1: Calculation procedures. European Committee for Standardization. — *κόστος κύκλου ζωής, προεξόφληση / life-cycle cost, discounting*
 - ISO. (2017). ISO 15686-5:2017 Buildings and constructed assets – Service life planning – Part 5: Life-cycle costing. International Organization for Standardization. — *κοστολόγηση κύκλου ζωής / life-cycle costing*
 - ISO. (2011). ISO 15686-1:2011 Buildings and constructed assets – Service life planning – Part 1: General principles and framework. International Organization for Standardization. — *διάρκεια ζωής δομικών στοιχείων / service life of components*
-- Υπουργείο Υποδομών, Μεταφορών και Δικτύων. (2013). Ενιαία τιμολόγια εργασιών δημοσίων έργων – Οικοδομικά (ΝΕΤ ΟΙΚ) (ΦΕΚ Β΄ 363/19.02.2013). — *τιμολόγιο βάσης εργασιών / base price book of the work items*
+- Υπουργείο Ανάπτυξης, Ανταγωνιστικότητας, Υποδομών, Μεταφορών και Δικτύων. (2013). Αναπροσαρμογή και συμπλήρωση Ενιαίων Τιμολογίων Έργων Οδοποιίας, Υδραυλικών, Λιμενικών, Οικοδομικών (ΝΕΤ ΟΙΚ), Πρασίνου και Η/Μ εργασιών (Απόφαση Δ11γ/ο/9/7/07.02.2013, ΦΕΚ Β΄ 363/19.02.2013· διορθώσεις Δ11γ/ο/3/20/20.03.2013, ΦΕΚ Β΄ 639/20.03.2013). — *τιμολόγιο βάσης εργασιών / base price book of the work items*
 - ΕΛΣΤΑΤ – Ελληνική Στατιστική Αρχή. (2026). Δείκτης τιμών υλικών κατασκευής νέων κτιρίων κατοικιών (μηνιαία έρευνα). <https://www.statistics.gr> — *δείκτες τιμών υλικών / material price indices*
 
 ### 6D – Ενέργεια και βιωσιμότητα / 6D – Energy and sustainability
 
 - ISO. (2008). ISO 13790:2008 Energy performance of buildings – Calculation of energy use for space heating and cooling. International Organization for Standardization. (Αντικαταστάθηκε από ISO 52016-1:2017 / superseded by ISO 52016-1:2017.) — *μηνιαίο ενεργειακό ισοζύγιο / monthly energy balance*
 - ISO. (2017). ISO 52000-1:2017 Energy performance of buildings – Overarching EPB assessment – Part 1: General framework and procedures. International Organization for Standardization. — *πλαίσιο ενεργειακής απόδοσης / energy performance framework*
-- Υπουργείο Περιβάλλοντος και Ενέργειας. (2017). Έγκριση Κανονισμού Ενεργειακής Απόδοσης Κτιρίων (ΚΕΝΑΚ) (Υ.Α. ΔΕΠΕΑ/οικ.178581, ΦΕΚ Β΄ 2367/12.07.2017). — *ενεργειακή κατάταξη / energy class*
-- ΤΕΕ – Τεχνικό Επιμελητήριο Ελλάδας. (2017). ΤΟΤΕΕ 20701-1/2017: Αναλυτικές εθνικές προδιαγραφές παραμέτρων για τον υπολογισμό της ενεργειακής απόδοσης κτιρίων και την έκδοση του πιστοποιητικού ενεργειακής απόδοσης. ΤΕΕ. — *παράμετροι υπολογισμού ΚΕΝΑΚ / KENAK calculation parameters*
+- Υπουργοί Οικονομικών και Περιβάλλοντος και Ενέργειας. (2017). Έγκριση Κανονισμού Ενεργειακής Απόδοσης Κτιρίων – ΚΕΝΑΚ (Κ.Υ.Α. ΔΕΠΕΑ/οικ.178581/30.06.2017, ΦΕΚ Β΄ 2367/12.07.2017), όπως τροποποιήθηκε με την ΔΕΠΕΑ/οικ.170472 (ΦΕΚ Β΄ 181/26.01.2018). — *ενεργειακή κατάταξη / energy class*
+- ΤΕΕ – Τεχνικό Επιμελητήριο Ελλάδας. (2017). Τ.Ο.Τ.Ε.Ε. 20701-1/2017: Αναλυτικές εθνικές προδιαγραφές παραμέτρων για τον υπολογισμό της ενεργειακής απόδοσης κτιρίων και την έκδοση του πιστοποιητικού ενεργειακής απόδοσης (Α΄ έκδοση). Εγκρίθηκε με την Υ.Α. ΔΕΠΕΑ/οικ.182365 (ΦΕΚ Β΄ 4003/17.11.2017). — *παράμετροι υπολογισμού ΚΕΝΑΚ / KENAK calculation parameters*
 - CEN. (2011). EN 15978:2011 Sustainability of construction works – Assessment of environmental performance of buildings – Calculation method. European Committee for Standardization. — *αποτύπωμα άνθρακα κύκλου ζωής (στάδια A–D) / whole-life carbon (stages A–D)*
-- Jones, C., & Hammond, G. (2019). Inventory of Carbon and Energy (ICE) database, version 3.0. Circular Ecology & University of Bath. — *συντελεστές ενσωματωμένου άνθρακα / embodied-carbon factors*
+- Jones, C., & Hammond, G. (2019). Inventory of Carbon and Energy (ICE) database, version 3.0. Circular Ecology. <https://circularecology.com/embodied-carbon-footprint-database.html> — *συντελεστές ενσωματωμένου άνθρακα / embodied-carbon factors*
 - Hersbach, H., Bell, B., Berrisford, P., et al. (2020). The ERA5 global reanalysis. Quarterly Journal of the Royal Meteorological Society, 146(730), 1999–2049. <https://doi.org/10.1002/qj.3803> — *ιστορικό κλίματος της θέσης (Open-Meteo) / climate history of the site (Open-Meteo)*
 
 ### 7D – Διαχείριση εγκαταστάσεων, περιουσιακών στοιχείων και κινδύνων / 7D – Facility, asset and risk management
@@ -347,8 +349,8 @@ Licence: GNU GPL v3.
 - Lagomarsino, S., & Giovinazzi, S. (2006). Macroseismic and mechanical models for the vulnerability and damage assessment of current buildings. Bulletin of Earthquake Engineering, 4(4), 415–443. <https://doi.org/10.1007/s10518-006-9024-z> — *καμπύλες τρωτότητας, βαθμοί βλάβης / vulnerability curves, damage grades*
 - CEN. (2004). EN 1998-1:2004 Eurocode 8: Design of structures for earthquake resistance – Part 1: General rules, seismic actions and rules for buildings. European Committee for Standardization. — *φάσμα σχεδιασμού, σεισμική δράση / design spectrum, seismic action*
 - CEN. (2005). EN 1998-3:2005 Eurocode 8: Design of structures for earthquake resistance – Part 3: Assessment and retrofitting of buildings. European Committee for Standardization. — *αποτίμηση υφιστάμενων κτιρίων / assessment of existing buildings*
-- ΟΑΣΠ. (2003). Ελληνικός Αντισεισμικός Κανονισμός ΕΑΚ 2000 (με τις τροποποιήσεις του 2003). Οργανισμός Αντισεισμικού Σχεδιασμού και Προστασίας. — *σεισμικές ζώνες, κανονισμός σχεδιασμού του κτιρίου / seismic zones, design code of the building*
-- ΟΑΣΠ. (2017). Κανονισμός Επεμβάσεων σε κτίρια από οπλισμένο σκυρόδεμα (ΚΑΝ.ΕΠΕ.), 2η αναθεώρηση (ΦΕΚ Β΄ 2984/30.08.2017). — *αποτίμηση φέρουσας ικανότητας / capacity assessment*
+- Υπουργείο ΠΕΧΩΔΕ / ΟΑΣΠ. (2000). Ελληνικός Αντισεισμικός Κανονισμός ΕΑΚ 2000 (Υ.Α. Δ17α/141/3/ΦΝ 275/15.12.1999, ΦΕΚ Β΄ 2184/20.12.1999), με τις τροποποιήσεις του 2003 (ΦΕΚ Β΄ 781/18.06.2003 και Β΄ 1154/12.08.2003, αναθεώρηση του χάρτη σεισμικής επικινδυνότητας). — *σεισμικές ζώνες, κανονισμός σχεδιασμού του κτιρίου / seismic zones, design code of the building*
+- ΟΑΣΠ. (2017). Κανονισμός Επεμβάσεων σε κτίρια από οπλισμένο σκυρόδεμα (ΚΑΝ.ΕΠΕ.), 2η αναθεώρηση (Υ.Α. ΔΝΣα/37269/ΦΝ 429.1/2017, ΦΕΚ Β΄ 2984/30.08.2017). — *αποτίμηση φέρουσας ικανότητας / capacity assessment*
 - CEN. (2002). EN 1990:2002 Eurocode – Basis of structural design. European Committee for Standardization. — *συνδυασμοί δράσεων / load combinations*
 - CEN. (2002). EN 1991-1-2:2002 Eurocode 1: Actions on structures – Part 1-2: General actions – Actions on structures exposed to fire. European Committee for Standardization. — *παραμετρική πυρκαγιά, ισοδύναμη διάρκεια / parametric fire, equivalent time*
 - CEN. (2004). EN 1992-1-2:2004 Eurocode 2: Design of concrete structures – Part 1-2: General rules – Structural fire design. European Committee for Standardization. — *πυραντίσταση στοιχείων σκυροδέματος / fire resistance of concrete members*
