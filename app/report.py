@@ -1004,12 +1004,12 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
               "The model results are compared with the real data of the project (permit budget, works schedule, KENAK study). "
               "\"Same source\": the model takes the value from the study itself, so agreement is not a validation. Tolerance ±10 %."))
         st_l = {"ok": T("εντός ±10%", "within ±10%"), "same_source": T("ίδια πηγή", "same source"), "deviation": T("απόκλιση", "deviation"), "pending": T("εκκρεμεί", "pending")}
-        vv = lambda v, n: F(v, n) if isinstance(v, (int, float)) else (v if v is not None else "–")
+        vv = lambda v, n: (F(v[0], n) if v[0] == v[1] else f"{F(v[0], n)}–{F(v[1], n)}") if isinstance(v, list) else (F(v, n) if isinstance(v, (int, float)) else (v if v is not None else "–"))
         rows = [[f"{x['group']} · " + T(x["el"], x["en"]), f"{vv(x['model'], x['dec'])} {x['unit']}", f"{vv(x['study'], x['dec'])} {x['unit'] if x['study'] is not None else ''}",
-                 "–" if x["deviation_pct"] is None else f"{'+' if x['deviation_pct'] > 0 else ''}{F(x['deviation_pct'], 1)}%", st_l[x["status"]]] for x in val["rows"]]
+                 "–" if x["deviation_pct"] is None else f"{'+' if x['deviation_pct'] > 0 else ''}{F(x['deviation_pct'], 1)}%", T(x["status_el"], x["status_en"])] for x in val["rows"]]
         d.table([T("Μέγεθος", "Figure"), T("Μοντέλο", "Model"), T("Μελέτη", "Study"), T("Απόκλιση", "Deviation"), T("Κατάσταση", "Status")], rows, [70, 30, 30, 20, 20])
         for x in val["rows"]:
-            if x["note_el"] and x["status"] in ("deviation", "same_source", "pending"):
+            if x["note_el"] and (x["status"] in ("deviation", "same_source", "pending") or x.get("check") in ("min", "range")):
                 d.P(f"• <b>{T(x['el'], x['en'])}</b> ({T(x['source_el'], x['source_en'])}): {T(x['note_el'], x['note_en'])}", "small")
         d.story.append(PageBreak())
 

@@ -16,6 +16,8 @@ STATUS = {"ok": "✓ εντός ±10%", "same_source": "= ίδια πηγή", "d
 
 
 def _n(v, d):
+    if isinstance(v, list):
+        return _n(v[0], d) if v[0] == v[1] else _n(v[0], d) + "–" + _n(v[1], d)
     if not isinstance(v, (int, float)):
         return "–" if v is None else str(v)
     s = f"{v:,.{d}f}"
@@ -37,7 +39,7 @@ def table() -> str:
     for x in val["rows"]:
         dev = "–" if x["deviation_pct"] is None else ("+" if x["deviation_pct"] > 0 else "") + _n(x["deviation_pct"], 1) + "%"
         study = _n(x["study"], x["dec"]) + (" " + x["unit"] if x["study"] is not None and x["unit"] else "")
-        out.append(f"| {x['group']} | {x['el']} | {_n(x['model'], x['dec'])} {x['unit']} | {study} ({x['source_el']}) | {dev} | {STATUS[x['status']]} |")
+        out.append(f"| {x['group']} | {x['el']} | {_n(x['model'], x['dec'])} {x['unit']} | {study} ({x['source_el']}) | {dev} | {STATUS[x['status']][0]} {x['status_el']} |")
     return "\n".join(out)
 
 

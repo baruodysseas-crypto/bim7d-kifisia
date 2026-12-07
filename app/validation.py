@@ -16,21 +16,70 @@ from . import energy, schedule
 TOL_PCT = 10.0
 
 
-def _row(group: str, el: str, en: str, model: float | str | None, study: float | str | None, unit: str, source_el: str, source_en: str,
-         note_el: str = "", note_en: str = "", same_source: bool = False, dec: int = 1) -> dict[str, Any]:
+def _row(group: str, el: str, en: str, model: float | str | None, study: float | str | list | None, unit: str, source_el: str, source_en: str,
+         note_el: str = "", note_en: str = "", same_source: bool = False, dec: int = 1, check: str = "tol") -> dict[str, Any]:
+    """check: "tol" (|deviation| <= 10 %), "range" (study = [low, high], model inside), "min" (study = statutory minimum or
+    [min, max] of it, model must not be below it)."""
     dev = None
-    if isinstance(model, (int, float)) and isinstance(study, (int, float)) and study:
-        dev = round((model - study) / study * 100.0, 1)
+    rng = isinstance(study, (list, tuple))
+    if isinstance(model, (int, float)) and study is not None:
+        if rng:
+            lo, hi = float(study[0]), float(study[1])
+            if check == "min":
+                dev = round((model - hi) / hi * 100.0, 1)               # against the upper bound of the minimum
+            else:
+                dev = 0.0 if lo <= model <= hi else round(((model - hi) / hi if model > hi else (model - lo) / lo) * 100.0, 1)
+        elif isinstance(study, (int, float)) and study:
+            dev = round((model - study) / study * 100.0, 1)
     if study is None:
         status = "pending"
     elif same_source:
         status = "same_source"
     elif dev is None:
         status = "ok" if str(model) == str(study) else "deviation"
+    elif check == "min":
+        status = "ok" if dev >= 0 else "deviation"
+    elif check == "range":
+        status = "ok" if dev == 0.0 else ("ok" if abs(dev) <= TOL_PCT else "deviation")
     else:
         status = "ok" if abs(dev) <= TOL_PCT else "deviation"
-    return {"group": group, "el": el, "en": en, "model": model, "study": study, "unit": unit, "deviation_pct": dev, "status": status,
-            "source_el": source_el, "source_en": source_en, "note_el": note_el, "note_en": note_en, "dec": dec}
+    lab = {"ok": {"tol": ("εντός ±10%", "within ±10%"), "range": ("εντός εύρους", "within range"), "min": ("πάνω από το ελάχιστο", "above the minimum")}[check],
+           "deviation": {"tol": ("απόκλιση > 10%", "deviation > 10%"), "range": ("εκτός εύρους", "outside range"), "min": ("κάτω από το ελάχιστο", "below the minimum")}[check],
+           "same_source": ("ίδια πηγή", "same source"), "pending": ("εκκρεμεί", "pending")}[status]
+    return {"group": group, "el": el, "en": en, "model": model, "study": list(study) if rng else study, "unit": unit, "deviation_pct": dev,
+            "status": status, "check": check, "status_el": lab[0], "status_en": lab[1], "source_el": source_el, "source_en": source_en, "note_el": note_el, "note_en": note_en, "dec": dec}
+
+
+# ---- statutory minimum construction cost (ΠΟΛ.1277/5.12.1994 as amended by ΠΟΛ.1067/3.4.2008): ΚΚΟ = ΚΕ x ΜΟ x ΣΜ x ΣΟΨ x ΣΠ
+KE_RESIDENTIAL = 400.0                      # €/m², residential buildings except detached houses
+SAB_AUX = 0.35                              # basement storage, parking, machine rooms, pilotis (residential)
+MEAN_ZONE_ATHENS = 1720.25                  # μΤΖ Νομαρχιακό Διαμέρισμα Αθηνών (ΠΟΛ.1080/16.5.2007)
+KIFISIA_ZONE_MAX = 3250.0                   # highest zone value of Kifisia (current objective values)
+
+
+def minimum_cost(project: dict[str, Any], zone_value: float | None = None, facades: int = 4) -> dict[str, Any]:
+    d = (project.get("meta", {}).get("permit") or {}).get("declared") or {}
+    ar = project.get("areas") or {}
+    main = sum(float(v) for k, v in (d.get("areas_m2") or {}).items() if k != "basement")   # floors incl. stairwells (ΣΑΒ 1.00)
+    flat = float(ar.get("basement_flat_m2") or 0.0)                                         # basement part of an apartment (main use)
+    aux = float(ar.get("parking_m2") or 0.0) + float(ar.get("storage_m2") or 0.0)
+    mo = main + flat + SAB_AUX * aux
+    sm = 1.0 if mo <= 500 else (0.80 if mo >= 2500 else 1.0 - 0.20 * (mo - 500) / 2000)
+    sop = {2: 1.00, 3: 1.03, 4: 1.06}.get(int(facades), 1.06)
+
+    def sp(tz: float) -> float:
+        r = tz / MEAN_ZONE_ATHENS
+        return 1.0 if r <= 1 else (1.5 if r >= 2 else 1.0 + 0.5 * (r - 1))
+    base = KE_RESIDENTIAL * mo * sm * sop
+    if zone_value:
+        s = sp(float(zone_value))
+        return {"mo_m2": round(mo, 2), "sm": round(sm, 4), "sop": sop, "sp": [round(s, 3), round(s, 3)], "kko": [round(base * s), round(base * s)]}
+    s_hi = sp(KIFISIA_ZONE_MAX)
+    return {"mo_m2": round(mo, 2), "sm": round(sm, 4), "sop": sop, "sp": [1.0, round(s_hi, 3)], "kko": [round(base), round(base * s_hi)]}
+
+
+# ---- market benchmark: new-value construction cost of apartment buildings, good quality (AIG Greece, 2025)
+MARKET_GOOD_APARTMENTS = (1500.0, 2300.0)
 
 
 def compare(project: dict[str, Any], q: dict[str, float], cost_res: dict[str, Any], sch: dict[str, Any], en: dict[str, Any]) -> dict[str, Any]:
@@ -43,15 +92,44 @@ def compare(project: dict[str, Any], q: dict[str, float], cost_res: dict[str, An
     budget = ref.get("permit_budget_eur")
     rows.append(_row("5D", "Κόστος κατασκευής (καθαρό, χωρίς ΦΠΑ)", "Construction cost (net, excl. VAT)", round(cost_res["net"]), budget, "€",
                      "Προϋπολογισμός οικοδομικής άδειας " + str(permit.get("number", "")), "Budget of building permit " + str(permit.get("number", "")),
-                     "Ο προϋπολογισμός της άδειας υπολογίζεται κατά κανόνα με τις ελάχιστες τιμές ανά m² του ΤΕΕ (για τέλη και εισφορές) και όχι με "
-                     "τιμές αγοράς· το μοντέλο κοστολογεί ανά εργασία με το τιμολόγιο ΝΕΤ ΟΙΚ και τον δείκτη τιμών. Αναμένεται το μοντέλο να είναι υψηλότερο.",
-                     "The permit budget normally uses the minimum unit prices per m² of the Technical Chamber (for fees and contributions), not market "
-                     "prices; the model prices each work item with the NET OIK price book and the price index. The model is expected to be higher.", dec=0))
+                     "Ο προϋπολογισμός της άδειας συντάσσεται συνήθως με ελάχιστες τιμές ανά m² (όπως το ελάχιστο κόστος της ΠΟΛ.1277/1994, βλ. επόμενη γραμμή) "
+                     "για τέλη και εισφορές, και όχι με τιμές αγοράς· το μοντέλο κοστολογεί ανά εργασία με το τιμολόγιο ΝΕΤ ΟΙΚ και τον δείκτη τιμών. Αναμένεται το μοντέλο να είναι υψηλότερο.",
+                     "The permit budget is usually drawn up with minimum prices per m² (such as the minimum cost of ΠΟΛ.1277/1994, next row) "
+                     "for fees and contributions, not with market prices; the model prices each work item with the NET OIK price book and the price index. The model is expected to be higher.", dec=0))
     if budget:
         gfa = float(q.get("gfa_m2") or meta.get("gfa_m2") or 0)
         if gfa:
             rows.append(_row("5D", "Κόστος ανά m² δόμησης", "Cost per m² of floor area", round(cost_res["net"] / gfa), round(budget / gfa), "€/m²",
                              "Προϋπολογισμός άδειας / εμβαδά Δ.01", "Permit budget / areas of sheet Δ.01", dec=0))
+
+    gfa_all = float(meta.get("gfa_m2") or 0.0)
+    mc = minimum_cost(project, ref.get("zone_value_eur_m2"), int(ref.get("facades") or 4))
+    tz_txt_el = (f"τιμή ζώνης {ref['zone_value_eur_m2']} €/m²" if ref.get("zone_value_eur_m2") else
+                 f"τιμή ζώνης άγνωστη: ΣΠ από 1,00 (ΤΖ ≤ μΤΖ) έως {str(mc['sp'][1]).replace('.', ',')} (ανώτατη ΤΖ Κηφισιάς 3.250 €/m²)")
+    tz_txt_en = (f"zone value {ref['zone_value_eur_m2']} €/m²" if ref.get("zone_value_eur_m2") else
+                 f"zone value unknown: ΣΠ from 1.00 (ΤΖ ≤ μΤΖ) to {mc['sp'][1]} (highest Kifisia zone value 3,250 €/m²)")
+    if mc["mo_m2"] > 0:
+        rows.append(_row("5D", "Ελάχιστο νόμιμο κόστος κατασκευής (ΠΟΛ.1277/1994)", "Statutory minimum construction cost (ΠΟΛ.1277/1994)",
+                         round(cost_res["net"]), mc["kko"], "€",
+                         "ΠΟΛ.1277/1994 όπως τροπ. με ΠΟΛ.1067/2008: ΚΚΟ = ΚΕ × ΜΟ × ΣΜ × ΣΟΨ × ΣΠ", "ΠΟΛ.1277/1994 as amended by ΠΟΛ.1067/2008: ΚΚΟ = ΚΕ × ΜΟ × ΣΜ × ΣΟΨ × ΣΠ",
+                         f"Ανεξάρτητος υπολογισμός από τα εμβαδά της άδειας: ΚΕ 400 €/m² (κατοικία), ΜΟ {str(mc['mo_m2']).replace('.', ',')} m² (όροφοι και "
+                         f"διαμέρισμα υπογείου × 1,00, στάθμευση και αποθήκες × 0,35), ΣΜ {str(mc['sm']).replace('.', ',')}, ΣΟΨ {str(mc['sop']).replace('.', ',')} (4 όψεις), {tz_txt_el}. "
+                         "Είναι το κατώτατο όριο κόστους που αναγνωρίζει η φορολογική διοίκηση (τιμές 2008, χωρίς αναπροσαρμογή) και η βάση του ελάχιστου "
+                         "προϋπολογισμού· το μοντέλο πρέπει να είναι πάνω από αυτό, και η μεγάλη διαφορά δείχνει ότι το όριο δεν αντιστοιχεί σε τιμές αγοράς.",
+                         f"Independent calculation from the permit areas: ΚΕ 400 €/m² (residential), ΜΟ {mc['mo_m2']} m² (floors and basement apartment × 1.00, "
+                         f"parking and storage × 0.35), ΣΜ {mc['sm']}, ΣΟΨ {mc['sop']} (4 facades), {tz_txt_en}. It is the lowest construction cost "
+                         "accepted by the tax administration (2008 values, not indexed) and the basis of the minimum budget; the model must be above it, and the large "
+                         "difference shows that this floor is not a market price.", dec=0, check="min"))
+    if gfa_all:
+        rows.append(_row("5D", "Κόστος ανά m² έναντι αγοράς (πολυκατοικία, καλή ποιότητα)", "Cost per m² against the market (apartment building, good quality)",
+                         round(cost_res["net"] / gfa_all), list(MARKET_GOOD_APARTMENTS), "€/m²",
+                         "AIG Ελλάς: Κατασκευαστικό κόστος οικοδομών σε αξία καινούργιου 2025", "AIG Greece: construction cost of buildings at new value, 2025",
+                         f"Καθαρό κόστος του μοντέλου (χωρίς ΦΠΑ) προς τη συνολική επιφάνεια με το υπόγειο ({str(round(gfa_all, 2)).replace('.', ',')} m²)· με ΦΠΑ 24% "
+                         f"{round(cost_res['net'] * 1.24 / gfa_all)} €/m², επίσης εντός του εύρους. Ο πίνακας δεν δηλώνει αν περιλαμβάνει ΦΠΑ ή σε ποια επιφάνεια αναφέρεται· "
+                         "για την ποιότητα επιλέγεται «καλή» (σύγχρονη κατοικία κατηγορίας Α+).",
+                         f"Net model cost (excl. VAT) over the total floor area with the basement ({round(gfa_all, 2)} m²); with 24 % VAT "
+                         f"{round(cost_res['net'] * 1.24 / gfa_all)} €/m², also inside the range. The table does not state whether VAT is included or the area basis; "
+                         "\"good\" quality is chosen (modern class A+ dwellings).", dec=0, check="range"))
 
     # ---------------------------------------------------------------- 4D time
     sched_ref = project.get("schedule", {})

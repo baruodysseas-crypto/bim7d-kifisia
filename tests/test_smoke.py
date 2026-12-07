@@ -694,3 +694,15 @@ def test_ifc_carries_classification_and_lod(tmp_path):
     assert "Ss_20_30_75_70" in ids and "21-02 10 10 10" in ids
     ps = ue.get_psets(col)["BIM7D_Lifecycle"]
     assert ps["LOD"] == 300 and ps["ElementCode"].startswith("KIF-")
+
+
+def test_cost_benchmarks():
+    from app.validation import minimum_cost
+    rows = {r["en"]: r for r in client.get(f"/api/projects/{PID}/validation").json()["rows"]}
+    m = rows["Statutory minimum construction cost (ΠΟΛ.1277/1994)"]
+    assert m["status"] == "ok" and m["model"] > m["study"][1] > m["study"][0] > 300000      # model above the statutory minimum
+    k = rows["Cost per m² against the market (apartment building, good quality)"]
+    assert k["status"] == "ok" and 1500 <= k["model"] <= 2300
+    p = client.get(f"/api/projects/{PID}").json()
+    mc = minimum_cost(p, zone_value=1720.25)                     # ΤΖ = μΤΖ -> ΣΠ = 1
+    assert mc["sp"] == [1.0, 1.0] and abs(mc["kko"][0] / (400 * mc["mo_m2"] * mc["sm"] * 1.06) - 1) < 1e-3
