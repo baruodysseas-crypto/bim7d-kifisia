@@ -344,9 +344,20 @@ def analyse(frame: dict[str, Any], struct: dict[str, Any] | None, floors: dict[s
     checks = detailing_checks(frame, elements, polys)
     jc = [j for j in joints if not j["exempt"]]
     weak = [j for j in jc if j["ratio"] < 1.3]
+    # structural system from the wall share of the base shear in the static report (EN 1998-1 §5.1.2): with walls ≥ 50 % the
+    # system is wall-equivalent dual and the strong-column rule ΣM_Rc ≥ 1.3 ΣM_Rb is not required (§5.2.3.3 – frame /
+    # frame-equivalent systems only); the joint ratios are then shown for information.
+    wl = sorted((struct or {}).get("walls", []), key=lambda w: w["idx"])
+    base = wl[0] if wl else {}
+    system = {ax: ("wall_equivalent" if (base.get(f"nv_{ax}") or 0) >= 0.5 else "frame_equivalent") if base else None for ax in ("x", "y")}
+    required = {ax: system[ax] != "wall_equivalent" for ax in ("x", "y")}
+    for j in joints:
+        j["required"] = required[j["dir"]]
     return {"method": "rebar_model", "source": frame.get("source"), "source_en": frame.get("source_en"),
             "design": {"a_g": A, "q": q, "T": T, "T2": T2, "fcm": FCM, "fym": FYM, "concrete": frame["materials"]["concrete"], "steel": frame["materials"]["steel"]},
-            "storeys": storeys, "elements": elements, "joints": {"checked": len(jc), "below_1_3": len(weak), "below_1_0": sum(1 for j in jc if j["ratio"] < 1.0),
+            "storeys": storeys, "elements": elements, "system": {"wall_share_x": base.get("nv_x"), "wall_share_y": base.get("nv_y"), "x": system["x"], "y": system["y"]},
+            "joints": {"checked": len(jc), "below_1_3": len(weak), "below_1_0": sum(1 for j in jc if j["ratio"] < 1.0),
+                       "required": any(required.values()), "below_1_3_required": sum(1 for j in weak if j["required"]),
                                                                   "worst": sorted(jc, key=lambda j: j["ratio"])[:12]},
             "checks": checks, "corrections": frame.get("corrections", []),
             "pga_g": {"design": A, "yield": round(a_y, 3), "collapse": round(a_c, 3)},
