@@ -779,8 +779,8 @@
    "source": "ενδεικτική τιμή αγοράς Αττικής (παραδοχή)"
   },
   "balcony_frames": {
-   "el": "Πλαίσια εξωστών από οπλισμένο σκυρόδεμα (σκυρόδεμα, ξυλότυπος, οπλισμός)",
-   "en": "Balcony frames, reinforced concrete (concrete, formwork, rebar)",
+   "el": "Πλαίσια εξωστών από οπλισμένο σκυρόδεμα: μετρώνται στα υποστυλώματα (P) και τις δοκούς του φέροντος οργανισμού (άρθρα 8–10)",
+   "en": "Balcony frames, reinforced concrete: measured in the posts (P) and beams of the structural frame (items 8–10)",
    "unit": "m3",
    "price": 520.0,
    "qty": "frame_m3",
