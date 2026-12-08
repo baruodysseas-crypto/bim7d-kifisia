@@ -222,6 +222,23 @@ LOD κατά BIMForum (100 εννοιολογικό, 200 προσεγγιστι�
 καμπτική και διατμητική αντοχή, έλεγχος κόμβων (ισχυρά υποστυλώματα – ασθενείς δοκοί) και μηχανισμός ορόφου.
 Τα αποτελέσματα τροφοδοτούν τα σενάρια ζημιάς και την αναμενόμενη ετήσια ζημιά του 7D.
 
+**Σύγκριση με ελληνικές καμπύλες τρωτότητας.** Οι ίδιοι σεισμοί υπολογίζονται και με τις καμπύλες της υβριδικής μεθόδου του ΑΠΘ
+(Kappos et al., 2006), που προέρχονται από δεδομένα βλαβών ελληνικών κτιρίων, για τον τύπο **RC4.2MH** (διπλό σύστημα πλαισίων–τοιχωμάτων
+με κανονικές τοιχοπληρώσεις, μέσου ύψους, υψηλός κανονισμός· παράμετροι από το SYNER-G, Kaynia 2013). Μπορούν να επιλεγούν και ως κύριο μοντέλο
+(«Κατηγορία αντισεισμικού κανονισμού»).
+
+| Σενάριο | Μέσος βαθμός βλάβης: κτίριο / ελληνικές | P(βλάβη ≥ 3) | P(κατάρρευση) | Ζημιά |
+|---|---|---|---|---|
+| Μικρός (Ms 5,0 @15 km) | 0,20 / 0,59 | 2,5% / 0,3% | 0,4% / 0,0% | 24.867 € / 17.587 € |
+| Μέτριος (Ms 6,0 @10 km) | 1,68 / 1,52 | 31,2% / 8,3% | 12,0% / 0,0% | 289.259 € / 75.810 € |
+| Μεγάλος (Ms 6,8 @5 km) | 4,14 / 2,64 | 85,2% / 51,9% | 64,2% / 2,3% | 974.463 € / 275.983 € |
+
+Ο μέσος βαθμός βλάβης των δύο μοντέλων είναι κοντά για μικρό και μέτριο σεισμό (1,68 έναντι 1,52), όμως το μοντέλο του ίδιου του κτιρίου
+δίνει πολύ μεγαλύτερη πιθανότητα βαριάς βλάβης και κατάρρευσης, άρα και ζημιά 3–4 φορές μεγαλύτερη. Ο λόγος είναι ότι το κτίριο έχει
+σχεδιαστεί οριακά (χρησιμοποίηση ≈ 1,0), ενώ οι ελληνικές καμπύλες δίνουν τον μέσο όρο του τύπου, με την υπεραντοχή των συνήθων κτιρίων.
+Η διαφορά είναι η αβεβαιότητα του μοντέλου τρωτότητας· οι ζημιές του 7D δίνονται με το δυσμενέστερο (του κτιρίου) και οι ελληνικές καμπύλες
+ως κάτω όριο.
+
 ![Σενάρια κινδύνων](docs/img/hazards.png)
 
 ## Εικόνες από την εφαρμογή
@@ -237,6 +254,8 @@ LOD κατά BIMForum (100 εννοιολογικό, 200 προσεγγιστι�
 
 - Οι εκτιμήσεις κινδύνων είναι **επιπέδου προμελέτης** (screening): δίνουν τάξη μεγέθους και σύγκριση μέτρων.
   Δεν αντικαθιστούν στατικό έλεγχο (ΚΑΝ.ΕΠΕ.), μελέτη πυροπροστασίας ή υδραυλική μελέτη.
+- Η σεισμική ζημιά εξαρτάται έντονα από το μοντέλο τρωτότητας: με τις ελληνικές καμπύλες (Kappos et al., 2006) η ζημιά του μεγάλου σεισμού
+  είναι περίπου το 1/3 από αυτή του μοντέλου του κτιρίου (βλ. «Σεισμική αντοχή»).
 - Η κίνηση στα βίντεο ζημιών είναι σχηματική. Οι τιμές ζημιάς προκύπτουν από τα μοντέλα της καρτέλας «Κίνδυνοι».
 - Τα live δεδομένα εξαρτώνται από τη διαθεσιμότητα των δημόσιων υπηρεσιών. Χωρίς σύνδεση χρησιμοποιείται η τελευταία λήψη.
 - Δεν καταχωρούνται ονόματα ιδιοκτητών.
@@ -364,6 +383,8 @@ Licence: GNU GPL v3.
 - Ambraseys, N. N., Simpson, K. A., & Bommer, J. J. (1996). Prediction of horizontal response spectra in Europe. Earthquake Engineering & Structural Dynamics, 25(4), 371–400. <https://doi.org/10.1002/(SICI)1096-9845(199604)25:4%3C371::AID-EQE550%3E3.0.CO;2-A> — *φασματικές επιταχύνσεις από Ms και απόσταση / spectral accelerations from Ms and distance*
 - Wald, D. J., Quitoriano, V., Heaton, T. H., & Kanamori, H. (1999). Relationships between peak ground acceleration, peak ground velocity, and Modified Mercalli Intensity in California. Earthquake Spectra, 15(3), 557–564. <https://doi.org/10.1193/1.1586058> — *PGA → ένταση MMI / PGA → MMI intensity*
 - Lagomarsino, S., & Giovinazzi, S. (2006). Macroseismic and mechanical models for the vulnerability and damage assessment of current buildings. Bulletin of Earthquake Engineering, 4(4), 415–443. <https://doi.org/10.1007/s10518-006-9024-z> — *καμπύλες τρωτότητας, βαθμοί βλάβης / vulnerability curves, damage grades*
+- Kappos, A. J., Panagopoulos, G., Panagiotopoulos, C., & Penelis, G. (2006). A hybrid method for the vulnerability assessment of R/C and URM buildings. Bulletin of Earthquake Engineering, 4(4), 391–413. <https://doi.org/10.1007/s10518-006-9023-0> — *ελληνικές καμπύλες τρωτότητας ΟΣ (υβριδική μέθοδος ΑΠΘ) / Greek RC fragility curves (AUTh hybrid method)*
+- Kaynia, A. M. (Ed.). (2013). Guidelines for deriving seismic fragility functions of elements at risk: Buildings, lifelines, transportation networks and critical facilities (SYNER-G Reference Report 4, EUR 25880 EN). Publications Office of the European Union. <https://doi.org/10.2788/19605> — *παράμετροι καμπυλών τύπου RC4.2MH / curve parameters of typology RC4.2MH*
 - CEN. (2004). EN 1998-1:2004 Eurocode 8: Design of structures for earthquake resistance – Part 1: General rules, seismic actions and rules for buildings. European Committee for Standardization. — *φάσμα σχεδιασμού, σεισμική δράση / design spectrum, seismic action*
 - CEN. (2005). EN 1998-3:2005 Eurocode 8: Design of structures for earthquake resistance – Part 3: Assessment and retrofitting of buildings. European Committee for Standardization. — *αποτίμηση υφιστάμενων κτιρίων / assessment of existing buildings*
 - Υπουργείο ΠΕΧΩΔΕ / ΟΑΣΠ. (2000). Ελληνικός Αντισεισμικός Κανονισμός ΕΑΚ 2000 (Υ.Α. Δ17α/141/3/ΦΝ 275/15.12.1999, ΦΕΚ Β΄ 2184/20.12.1999), με τις τροποποιήσεις του 2003 (ΦΕΚ Β΄ 781/18.06.2003 και Β΄ 1154/12.08.2003, αναθεώρηση του χάρτη σεισμικής επικινδυνότητας). — *σεισμικές ζώνες, κανονισμός σχεδιασμού του κτιρίου / seismic zones, design code of the building*

@@ -113,6 +113,17 @@ def binom_dist(mu: float, n: int = 5) -> list[float]:
     return [math.comb(n, k) * p ** k * (1 - p) ** (n - k) for k in range(n + 1)]
 
 
+def greek_fragility(sz: dict[str, Any]) -> tuple[list[float], list[float]]:
+    """Medians and betas of the lognormal curves from the mean / standard deviation of PGA (Kappos et al. 2006, RC4.2MH)."""
+    g = sz["fragility_greek"]
+    med, bet = [], []
+    for m, s in zip(g["mean_g"], g["stdev_g"]):
+        cv2 = (s / m) ** 2
+        med.append(m / math.sqrt(1 + cv2))
+        bet.append(math.sqrt(math.log(1 + cv2)))
+    return med, bet
+
+
 def _eak_phi(T: float, T1: float, T2: float, b0: float) -> float:
     if T <= T1:
         return 1.0 + (b0 - 1.0) * T / T1
@@ -161,6 +172,7 @@ def seismic(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str,
     pct = float(params.get("percentile", 50))
     pga = float(params["pga_g"]) if params.get("pga_g") else pga_ambraseys(Ms, d, site, pct)
     I = mmi_from_pga(pga)
+    betas_g: list[float] = []
     code = params.get("code_level") or ("static" if project["meta"].get("structural") else (st.get("code_level_default") or "high"))
     if code == "static" and not project["meta"].get("structural") and not project.get("elements"):
         code = st.get("code_level_default") or "high"                   # nothing to derive a capacity from
@@ -172,6 +184,9 @@ def seismic(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str,
         cap = structural.for_project(project, params)
         V = sz["code_level_vulnerability"]["high"]
         med = list(cap["median_pga_g"])
+    elif code == "greek":
+        V = sz["code_level_vulnerability"]["high"]
+        med, betas_g = greek_fragility(sz)
     else:
         V = sz["code_level_vulnerability"][code]
         med = list(fr["median_pga_g"][code])
@@ -190,13 +205,15 @@ def seismic(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str,
     mf = mfac * (fr["median_factor"]["pilotis"] if pilotis else 1.0) * (fr["median_factor"]["plan_irregularity"] if irregular else 1.0)
     med = [x * mf for x in med]
     beta = float(params.get("beta", fr["beta"]))
+    betas = list(betas_g) if code == "greek" and "beta" not in params else [beta] * 5
     V_eff = V + (sz["modifiers"]["pilotis"] if pilotis else 0.0) + (sz["modifiers"]["plan_irregularity"] if irregular else 0.0)
     Q = float(params.get("Q", sz["Q"]))
     mu_lm1 = mean_damage_grade(I, V_eff, Q)
 
     def frag_dist(a_g: float) -> list[float]:
         """P(grade = k), k = 0..5, from lognormal exceedance curves."""
-        ex = [1.0] + [0.5 * (1 + math.erf(math.log(max(a_g, 1e-6) / m) / (beta * math.sqrt(2)))) for m in med] + [0.0]
+        ex = [1.0] + [0.5 * (1 + math.erf(math.log(max(a_g, 1e-6) / m) / (b * math.sqrt(2)))) for m, b in zip(med, betas)] + [0.0]
+        ex = [ex[0]] + [min(ex[k], ex[k - 1]) for k in range(1, 6)] + [0.0]      # monotone exceedance when betas differ
         return [max(0.0, ex[k] - ex[k + 1]) for k in range(6)]
 
     dist = frag_dist(pga)
@@ -263,8 +280,14 @@ def seismic(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str,
             el_dmg[e["id"]] = round(sum(p * x for p, x in zip(ds, dr["nonstructural_drift"])) * ns_factor, 3)
         else:
             el_dmg[e["id"]] = 0.0
-    return {"type": "seismic", "scenario": sc_key, "label_el": sc["el"], "label_en": sc["en"], "Ms": Ms, "distance_km": d, "soil": site, "percentile": pct,
-            "pga_g": round(pga, 3), "pga_over_design": round(pga / ag, 2), "intensity_mmi": round(I, 1), "vulnerability_index": round(V_eff, 3), "lm1_mean_grade": round(mu_lm1, 2), "lm1_distribution": [round(x, 3) for x in binom_dist(mu_lm1)], "median_pga_g": [round(x, 3) for x in med], "beta": beta, "code_level": code, "capacity": cap, "richter_note": "Ms (κλίμακα επιφανειακών κυμάτων, «Ρίχτερ»)",
+    greek = None
+    if code != "greek" and not params.get("_no_greek"):
+        g = seismic(project, cost_res, {**params, "code_level": "greek", "_no_greek": True, "pga_g": pga})
+        greek = {k: g[k] for k in ("mean_grade", "distribution", "p_d3plus", "p_collapse_d5", "loss_eur", "loss_ratio", "median_pga_g")}
+        greek["beta"] = [round(b, 3) for b in greek_fragility(sz)[1]]
+        greek["typology"] = sz["fragility_greek"]["typology"]
+    return {"type": "seismic", "scenario": sc_key, "label_el": sc["el"], "greek_check": greek, "label_en": sc["en"], "Ms": Ms, "distance_km": d, "soil": site, "percentile": pct,
+            "pga_g": round(pga, 3), "pga_over_design": round(pga / ag, 2), "intensity_mmi": round(I, 1), "vulnerability_index": round(V_eff, 3), "lm1_mean_grade": round(mu_lm1, 2), "lm1_distribution": [round(x, 3) for x in binom_dist(mu_lm1)], "median_pga_g": [round(x, 3) for x in med], "beta": beta if code != "greek" else [round(b, 3) for b in betas], "code_level": code, "capacity": cap, "richter_note": "Ms (κλίμακα επιφανειακών κυμάτων, «Ρίχτερ»)",
             "pilotis": pilotis, "irregular": irregular, "mean_grade": round(mu, 2), "distribution": [round(x, 3) for x in dist], "storeys": storeys, "loss_eur": round(loss),
             "loss_ratio": round(loss / av["total_replacement"], 4), "loss_parts": {k: round(v) for k, v in parts.items()}, "downtime_days": round(downtime), "p_d3plus": round(sum(dist[3:]), 3),
             "p_collapse_d5": round(dist[5], 4), "spectrum": {"T": Ts, "design_elastic": [round(x, 4) for x in design_el], "design_q": [round(x, 4) for x in design_q], "scenario": [round(x, 4) for x in scen]},

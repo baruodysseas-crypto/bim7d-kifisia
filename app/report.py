@@ -892,6 +892,24 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
             r = seis["runs"][k]
             rows.append([r["label_el" if lang == "el" else "label_en"], f"{r['Ms']}/{r['distance_km']:.0f}", f"{r['pga_g']:.3f} ({r['pga_over_design']:.2f}×)", f"{r['intensity_mmi']}", f"{r['mean_grade']:.2f}", f"{r['p_d3plus'] * 100:.0f}%", E(r["loss_eur"]), f"{r['loss_ratio'] * 100:.1f}%", f"{r['downtime_days']}"])
         d.table([T("Σενάριο", "Scenario"), "Ms/km", "PGA g (×a<sub>g</sub>)", "MMI", T("Μ. βαθμός", "Mean grade"), "P(D≥3)", T("Ζημιά", "Loss"), T("Λόγος", "Ratio"), T("Ημέρες εκτός", "Days out")], rows, [30, 14, 26, 11, 16, 14, 22, 14, 13], align_right_from=1)
+        if seis["runs"]["moderate"].get("greek_check"):
+            gc = seis["runs"]["moderate"]["greek_check"]
+            d.P(T("<b>Σύγκριση με ελληνικές καμπύλες τρωτότητας.</b> Οι ίδιοι σεισμοί υπολογίζονται και με τις καμπύλες της υβριδικής μεθόδου του ΑΠΘ "
+                  f"(Kappos et al., 2006), που βασίζονται σε δεδομένα βλαβών ελληνικών κτιρίων, για τον τύπο {gc['typology']} (διπλό σύστημα με κανονικές "
+                  "τοιχοπληρώσεις, μέσου ύψους, υψηλός κανονισμός· παράμετροι από το SYNER-G, Kaynia 2013). Οι καμπύλες του ίδιου του κτιρίου είναι πιο δυσμενείς "
+                  "στις βαριές βλάβες, επειδή το κτίριο έχει σχεδιαστεί οριακά· οι ελληνικές καμπύλες αντιπροσωπεύουν τον μέσο όρο του τύπου. Η διαφορά είναι η "
+                  "αβεβαιότητα του μοντέλου τρωτότητας.",
+                  "<b>Comparison with Greek fragility curves.</b> The same earthquakes are also computed with the curves of the AUTh hybrid method "
+                  f"(Kappos et al., 2006), based on damage data of Greek buildings, for typology {gc['typology']} (regularly infilled dual system, mid-rise, "
+                  "high code; parameters from SYNER-G, Kaynia 2013). The building's own curves are more severe for heavy damage because it is designed at its limit; "
+                  "the Greek curves represent the average of the typology. The difference is the uncertainty of the fragility model."), "small")
+            rows = []
+            for k in ("small", "moderate", "large"):
+                r_, g_ = seis["runs"][k], seis["runs"][k]["greek_check"]
+                rows.append([r_["label_el" if lang == "el" else "label_en"], f"{r_['mean_grade']:.2f} / {g_['mean_grade']:.2f}", f"{r_['p_d3plus'] * 100:.0f}% / {g_['p_d3plus'] * 100:.0f}%",
+                             f"{r_['p_collapse_d5'] * 100:.1f}% / {g_['p_collapse_d5'] * 100:.1f}%", f"{E(r_['loss_eur'])} / {E(g_['loss_eur'])}"])
+            d.table([T("Σενάριο", "Scenario"), T("Μ. βαθμός: κτίριο / ελλ.", "Mean grade: building / Greek"), "P(D≥3)", T("P(κατάρρευση)", "P(collapse)"), T("Ζημιά", "Loss")],
+                    rows, [34, 34, 26, 30, 46], align_right_from=1)
         d.img(_seismic_charts(seis, r0, lang), 165, ("Φάσματα απόκρισης σεναρίων έναντι σχεδιασμού ΕΑΚ και κατανομή βαθμών βλάβης (0–5).", "Scenario response spectra vs. EAK design and damage-grade distribution (0–5)."))
         mk = seis["runs"]["large"]["markers"]
         d.P(T("Δείκτης ζήτησης/ικανότητας (μεγάλος σεισμός): " + "; ".join(f"{m['name']}: T={m['T']} s, Sa={m['Sa_scenario_g']} g, ζήτηση/ικανότητα {m['demand_to_capacity']} (απαιτούμενη όλκιμότητα {m['ductility_demand']})" for m in mk),

@@ -706,3 +706,16 @@ def test_cost_benchmarks():
     p = client.get(f"/api/projects/{PID}").json()
     mc = minimum_cost(p, zone_value=1720.25)                     # ΤΖ = μΤΖ -> ΣΠ = 1
     assert mc["sp"] == [1.0, 1.0] and abs(mc["kko"][0] / (400 * mc["mo_m2"] * mc["sm"] * 1.06) - 1) < 1e-3
+
+
+def test_greek_fragility_cross_check():
+    from app import hazards
+    med, bet = hazards.greek_fragility(hazards.load()["seismic"])
+    assert all(a < b for a, b in zip(med, med[1:])) and all(0.6 < b < 0.75 for b in bet)        # increasing medians, beta ~0.7
+    run = lambda params: client.post(f"/api/projects/{PID}/hazards/run", json={"kind": "seismic", "params": params}).json()
+    r = run({"scenario": "large"})
+    g = r["greek_check"]
+    assert g["typology"] == "RC4.2MH" and abs(sum(g["distribution"]) - 1) < 1e-3 and g["loss_eur"] > 0
+    rg = run({"scenario": "large", "code_level": "greek"})
+    assert rg["code_level"] == "greek" and rg.get("greek_check") is None and abs(rg["mean_grade"] - g["mean_grade"]) < 1e-6
+    run({"scenario": "moderate", "code_level": "static"})

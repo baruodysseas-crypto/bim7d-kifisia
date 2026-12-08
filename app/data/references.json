@@ -209,6 +209,18 @@
           "text": "Lagomarsino, S., & Giovinazzi, S. (2006). Macroseismic and mechanical models for the vulnerability and damage assessment of current buildings. Bulletin of Earthquake Engineering, 4(4), 415–443. https://doi.org/10.1007/s10518-006-9024-z"
         },
         {
+          "key": "Kappos2006",
+          "used_el": "ελληνικές καμπύλες τρωτότητας ΟΣ (υβριδική μέθοδος ΑΠΘ)",
+          "used_en": "Greek RC fragility curves (AUTh hybrid method)",
+          "text": "Kappos, A. J., Panagopoulos, G., Panagiotopoulos, C., & Penelis, G. (2006). A hybrid method for the vulnerability assessment of R/C and URM buildings. Bulletin of Earthquake Engineering, 4(4), 391–413. https://doi.org/10.1007/s10518-006-9023-0"
+        },
+        {
+          "key": "SYNERG2013",
+          "used_el": "παράμετροι καμπυλών τύπου RC4.2MH",
+          "used_en": "curve parameters of typology RC4.2MH",
+          "text": "Kaynia, A. M. (Ed.). (2013). Guidelines for deriving seismic fragility functions of elements at risk: Buildings, lifelines, transportation networks and critical facilities (SYNER-G Reference Report 4, EUR 25880 EN). Publications Office of the European Union. https://doi.org/10.2788/19605"
+        },
+        {
           "key": "EN1998",
           "used_el": "φάσμα σχεδιασμού, σεισμική δράση",
           "used_en": "design spectrum, seismic action",
