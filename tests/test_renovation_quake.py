@@ -20,7 +20,7 @@ def _startup():
 
 
 def test_custom_earthquake_is_labelled_with_its_magnitude():
-    r = client.post("/api/projects/demo-kifisia/hazards/run", json={"kind": "seismic", "params": {"Ms": 7.2, "distance_km": 5}, "all": False}).json()
+    r = client.post("/api/projects/demo-kifisia/hazards/run", json={"kind": "seismic", "params": {"Ms": 7.2, "distance_km": 5, "code_level": "static"}, "all": False}).json()
     assert r["Ms"] == 7.2 and r["scenario"] == "custom" and "7,2" in r["label_el"] and r["p_collapse_d5"] > 0.5
     small = client.post("/api/projects/demo-kifisia/hazards/run", json={"kind": "seismic", "params": {"Ms": 5.0, "distance_km": 15}, "all": False}).json()
     assert small["p_collapse_d5"] < 0.2                                                                     # no collapse in the video

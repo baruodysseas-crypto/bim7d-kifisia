@@ -387,7 +387,7 @@ def refresh(project: dict[str, Any], what: list[str] | None = None, kaek: str | 
     what = what or ["cadastre", "seismic", "climate"]
     params = params or {}
     lv = project.setdefault("live", {})
-    lv.setdefault("use", {"seismic_rates": False, "climate": False})
+    lv.setdefault("use", {"seismic_rates": project.get("id") == "demo-kifisia", "climate": False})   # thesis project: scenario probabilities from the site history
     status: dict[str, Any] = {}
     if "cadastre" in what:
         k = kaek or (lv.get("cadastre") or {}).get("kaek") or (project.get("meta") or {}).get("kaek") or (DEMO_KAEK if project.get("id") == "demo-kifisia" else None)

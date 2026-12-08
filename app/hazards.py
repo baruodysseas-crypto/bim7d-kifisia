@@ -173,7 +173,7 @@ def seismic(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str,
     pga = float(params["pga_g"]) if params.get("pga_g") else pga_ambraseys(Ms, d, site, pct)
     I = mmi_from_pga(pga)
     betas_g: list[float] = []
-    code = params.get("code_level") or ("static" if project["meta"].get("structural") else (st.get("code_level_default") or "high"))
+    code = params.get("code_level") or st.get("code_level_default") or ("static" if project["meta"].get("structural") else "high")
     if code == "static" and not project["meta"].get("structural") and not project.get("elements"):
         code = st.get("code_level_default") or "high"                   # nothing to derive a capacity from
     fr = sz["fragility"]
@@ -185,6 +185,9 @@ def seismic(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str,
         V = sz["code_level_vulnerability"]["high"]
         med = list(cap["median_pga_g"])
     elif code == "greek":
+        if project["meta"].get("structural"):
+            from . import structural
+            cap = structural.for_project(project, params)                 # shown for information (Richter limits); the damage uses the Greek curves
         V = sz["code_level_vulnerability"]["high"]
         med, betas_g = greek_fragility(sz)
     else:
@@ -286,7 +289,12 @@ def seismic(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str,
         greek = {k: g[k] for k in ("mean_grade", "distribution", "p_d3plus", "p_collapse_d5", "loss_eur", "loss_ratio", "median_pga_g")}
         greek["beta"] = [round(b, 3) for b in greek_fragility(sz)[1]]
         greek["typology"] = sz["fragility_greek"]["typology"]
-    return {"type": "seismic", "scenario": sc_key, "label_el": sc["el"], "greek_check": greek, "label_en": sc["en"], "Ms": Ms, "distance_km": d, "soil": site, "percentile": pct,
+    building = None
+    if code == "greek" and project["meta"].get("structural") and not params.get("_no_greek"):
+        # the permit study's own capacity (design reinforcement, characteristic strengths, no infills): the unfavourable bound
+        bc = seismic(project, cost_res, {**params, "code_level": "static", "_no_greek": True, "pga_g": pga})
+        building = {k: bc[k] for k in ("mean_grade", "distribution", "p_d3plus", "p_collapse_d5", "loss_eur", "loss_ratio", "median_pga_g")}
+    return {"type": "seismic", "scenario": sc_key, "label_el": sc["el"], "greek_check": greek, "building_check": building, "label_en": sc["en"], "Ms": Ms, "distance_km": d, "soil": site, "percentile": pct,
             "pga_g": round(pga, 3), "pga_over_design": round(pga / ag, 2), "intensity_mmi": round(I, 1), "vulnerability_index": round(V_eff, 3), "lm1_mean_grade": round(mu_lm1, 2), "lm1_distribution": [round(x, 3) for x in binom_dist(mu_lm1)], "median_pga_g": [round(x, 3) for x in med], "beta": beta if code != "greek" else [round(b, 3) for b in betas], "code_level": code, "capacity": cap, "richter_note": "Ms (κλίμακα επιφανειακών κυμάτων, «Ρίχτερ»)",
             "pilotis": pilotis, "irregular": irregular, "mean_grade": round(mu, 2), "distribution": [round(x, 3) for x in dist], "storeys": storeys, "loss_eur": round(loss),
             "loss_ratio": round(loss / av["total_replacement"], 4), "loss_parts": {k: round(v) for k, v in parts.items()}, "downtime_days": round(downtime), "p_d3plus": round(sum(dist[3:]), 3),

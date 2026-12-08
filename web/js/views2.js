@@ -134,7 +134,21 @@ export async function lifecycleView(root, mode = "lcc") {
 // ------------------------------------------------------------------ HAZARDS
 let hdef = null;
 // the same earthquakes with the Greek fragility curves of the AUTh hybrid method (Kappos et al. 2006, RC4.2MH)
+function buildingCheck(runs, keys, lab) {
+  const rows = keys.filter((k) => runs[k].building_check);
+  if (!rows.length) return h("span");
+  return h("div", { style: { marginTop: "10px" } }, h("h3", {}, T("Σύγκριση με την αντοχή της στατικής μελέτης (δυσμενές όριο)", "Comparison with the capacity of the structural study (unfavourable bound)")),
+    h("p", { class: "small" }, T("Κύριο μοντέλο: ελληνικές καμπύλες τρωτότητας (Kappos κ.ά. 2006, RC4.2MH), από βλάβες πραγματικών ελληνικών κτιρίων, που περιλαμβάνουν την υπεραντοχή τους (πραγματικές αντοχές υλικών, τοιχοπληρώσεις). Η αντοχή από τον οπλισμό της στατικής μελέτης της άδειας (χαρακτηριστικές αντοχές, χωρίς τοιχοπληρώσεις) δίνει το δυσμενές όριο.",
+      "Main model: Greek fragility curves (Kappos et al. 2006, RC4.2MH), from damage to real Greek buildings, which include their overstrength (actual material strengths, infills). The capacity from the reinforcement of the permit's structural study (characteristic strengths, no infills) gives the unfavourable bound.")),
+    h("table", {}, h("thead", {}, h("tr", {}, ...["", T("Μέσος βαθμός", "Mean grade"), "P(D≥3)", T("P(κατάρρευση)", "P(collapse)"), T("Ζημιά", "Loss")].map((x) => h("th", { class: x ? "n" : "" }, x)))),
+      h("tbody", {}, rows.map((k) => { const r = runs[k], g = r.building_check; return h("tr", {}, h("td", {}, h("b", {}, lab(r, k))),
+        h("td", { class: "n" }, `${fmt(r.mean_grade, 2)} → ${fmt(g.mean_grade, 2)}`), h("td", { class: "n" }, `${pct(r.p_d3plus, 1)} → ${pct(g.p_d3plus, 1)}`),
+        h("td", { class: "n" }, `${pct(r.p_collapse_d5, 1)} → ${pct(g.p_collapse_d5, 1)}`), h("td", { class: "n" }, `${eur(r.loss_eur)} → ${eur(g.loss_eur)}`)); }))),
+    h("p", { class: "small mutedt" }, T("Αριστερά: ελληνικές καμπύλες· δεξιά: αντοχή της στατικής μελέτης.", "Left: Greek curves; right: capacity of the structural study.")));
+}
+
 function greekCheck(runs, keys, lab) {
+  if (keys.some((k) => runs[k].building_check)) return buildingCheck(runs, keys, lab);
   const rows = keys.filter((k) => runs[k].greek_check);
   if (!rows.length) return h("span");
   return h("div", { style: { marginTop: "10px" } }, h("h3", {}, T("Σύγκριση με ελληνικές καμπύλες τρωτότητας (Kappos κ.ά. 2006, ΑΠΘ)", "Comparison with Greek fragility curves (Kappos et al. 2006, AUTh)")),
@@ -174,7 +188,7 @@ async function seismic(b) {
   const z = HZ.seismic, d = hdef.seismic;
   if (z._pid !== S.pid) {                     // per project: static study if there is one, otherwise the code level of the year of construction
     const mm = S.project.meta; z._pid = S.pid; z.userMs = z.userD = null; z.scenario = "moderate";
-    z.code_level = mm.structural ? "static" : (mm.structure && mm.structure.code_level_default) || "high";
+    z.code_level = (mm.structure && mm.structure.code_level_default) || (mm.structural ? "static" : "high");
   }
   const out = h("div");
   const codeSel = select(Object.entries(S.lang === "el" ? d.code_levels : (d.code_levels_en || d.code_levels)), z.code_level, (v) => (z.code_level = v));

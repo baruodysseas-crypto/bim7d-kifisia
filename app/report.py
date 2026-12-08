@@ -884,7 +884,7 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
               "Η επιτάχυνση εδάφους υπολογίζεται με τη σχέση απόσβεσης Ambraseys et al. (1996), η βλάβη με λογαριθμοκανονικές καμπύλες τρωτότητας ανά κατηγορία ΕΑΚ και ως διασταύρωση με το μακροσεισμικό μοντέλο Lagomarsino–Giovinazzi (LM1).",
               f"Code level: {cl} (LM1 vulnerability V={r0['vulnerability_index']}), soil {r0['soil']}, design a<sub>g</sub> {project['meta']['structure']['a_g']} g. "
               "Ground motion uses the Ambraseys et al. (1996) attenuation relation; damage uses lognormal fragility curves by code level, cross-checked with the Lagomarsino–Giovinazzi (LM1) macroseismic model."))
-        if r0.get("capacity"):
+        if r0.get("capacity") and r0.get("code_level") == "static":
             d.P(T("Οι διάμεσες τιμές PGA των καμπυλών τρωτότητας προέρχονται από την αντοχή του ίδιου του κτιρίου (επόμενη υποενότητα), όχι από γενικές τιμές της βιβλιογραφίας· το κτίριο είναι σχεδιασμένο οριακά (χρησιμοποίηση ≈1,0), γι' αυτό οι ζημιές είναι μεγαλύτερες από των γενικών καμπυλών ΕΑΚ 2000+.",
                   "The median PGAs of the fragility curves come from the capacity of the building itself (next subsection), not from generic literature values; the building is designed at its limit (utilisation ≈1.0), hence damage is larger than the generic EAK 2000+ curves give."), "small")
         rows = []
@@ -909,6 +909,21 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
                 rows.append([r_["label_el" if lang == "el" else "label_en"], f"{r_['mean_grade']:.2f} / {g_['mean_grade']:.2f}", f"{r_['p_d3plus'] * 100:.0f}% / {g_['p_d3plus'] * 100:.0f}%",
                              f"{r_['p_collapse_d5'] * 100:.1f}% / {g_['p_collapse_d5'] * 100:.1f}%", f"{E(r_['loss_eur'])} / {E(g_['loss_eur'])}"])
             d.table([T("Σενάριο", "Scenario"), T("Μ. βαθμός: κτίριο / ελλ.", "Mean grade: building / Greek"), "P(D≥3)", T("P(κατάρρευση)", "P(collapse)"), T("Ζημιά", "Loss")],
+                    rows, [34, 34, 26, 30, 46], align_right_from=1)
+        if seis["runs"]["moderate"].get("building_check"):
+            d.P(T("<b>Κύριο μοντέλο και δυσμενές όριο.</b> Οι ζημιές υπολογίζονται με τις ελληνικές καμπύλες τρωτότητας της υβριδικής μεθόδου του ΑΠΘ "
+                  "(Kappos et al., 2006, τύπος RC4.2MH), που προέρχονται από βλάβες πραγματικών ελληνικών κτιρίων και περιλαμβάνουν την υπεραντοχή τους "
+                  "(πραγματικές αντοχές υλικών, τοιχοπληρώσεις). Ως δυσμενές όριο δίνεται η ζημιά με την αντοχή από τον οπλισμό της στατικής μελέτης της άδειας, "
+                  "που χρησιμοποιεί χαρακτηριστικές αντοχές και αγνοεί τις τοιχοπληρώσεις.",
+                  "<b>Main model and unfavourable bound.</b> Damage is computed with the Greek fragility curves of the AUTh hybrid method (Kappos et al., 2006, "
+                  "typology RC4.2MH), derived from damage to real Greek buildings and including their overstrength (actual material strengths, infills). The "
+                  "unfavourable bound is the damage with the capacity from the reinforcement of the permit's structural study (characteristic strengths, no infills)."), "small")
+            rows = []
+            for k in ("small", "moderate", "large"):
+                r_, b_ = seis["runs"][k], seis["runs"][k]["building_check"]
+                rows.append([r_["label_el" if lang == "el" else "label_en"], f"{r_['mean_grade']:.2f} / {b_['mean_grade']:.2f}", f"{r_['p_d3plus'] * 100:.0f}% / {b_['p_d3plus'] * 100:.0f}%",
+                             f"{r_['p_collapse_d5'] * 100:.1f}% / {b_['p_collapse_d5'] * 100:.1f}%", f"{E(r_['loss_eur'])} / {E(b_['loss_eur'])}"])
+            d.table([T("Σενάριο", "Scenario"), T("Μ. βαθμός: ελλ. / στατική", "Mean grade: Greek / study"), "P(D≥3)", T("P(κατάρρευση)", "P(collapse)"), T("Ζημιά", "Loss")],
                     rows, [34, 34, 26, 30, 46], align_right_from=1)
         d.img(_seismic_charts(seis, r0, lang), 165, ("Φάσματα απόκρισης σεναρίων έναντι σχεδιασμού ΕΑΚ και κατανομή βαθμών βλάβης (0–5).", "Scenario response spectra vs. EAK design and damage-grade distribution (0–5)."))
         mk = seis["runs"]["large"]["markers"]

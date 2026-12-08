@@ -74,11 +74,12 @@ def test_live_feeds_6d_and_7d(monkeypatch):
     assert e["design"]["primary_kwh_m2"] != e["site"]["primary_kwh_m2"]
     assert r["historical_scenario"]["loss_eur"] >= 0
     # 7D: switching to the historical probabilities changes the expected annual loss
+    c.patch("/api/projects/demo-kifisia/live/use", json={"seismic_rates": False, "climate": False})
     eal0 = c.post("/api/projects/demo-kifisia/hazards/run", json={"kind": "seismic", "all": True, "params": {}}).json()["eal_eur"]
     c.patch("/api/projects/demo-kifisia/live/use", json={"seismic_rates": True, "climate": True})
     run = c.post("/api/projects/demo-kifisia/hazards/run", json={"kind": "seismic", "all": True, "params": {}}).json()
     assert run["eal_eur"] != eal0 and run["runs"]["moderate"]["probability_source"] == "history"
-    c.patch("/api/projects/demo-kifisia/live/use", json={"seismic_rates": False, "climate": False})
+    c.patch("/api/projects/demo-kifisia/live/use", json={"seismic_rates": True, "climate": False})
 
 
 YH = {"chart": {"result": [{"meta": {"regularMarketPrice": 5.4}, "timestamp": [1700000000 + i * 2629800 for i in range(36)],
