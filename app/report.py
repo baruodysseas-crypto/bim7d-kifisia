@@ -997,10 +997,10 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
             rn = r0["rain"]
             d.P(T(f"Δεν υπάρχει ρέμα κοντά στο οικόπεδο, οπότε εξετάζεται η πλημμύρα από νερά βροχής στον δρόμο. Η βροχή κάθε σεναρίου προκύπτει από τα ετήσια μέγιστα ημερήσιας βροχής της θέσης ({rn['source']}, Gumbel): "
                   + ", ".join(f"T={x['rain']['return_period_years']} έτη: {x['rain']['rain_mm_day']:.0f} mm" for x in fl["runs"].values())
-                  + f". Πάνω από τη βροχή σχεδιασμού του δικτύου ομβρίων ({rn['design_rain_mm_day']:.0f} mm) το νερό λιμνάζει στον δρόμο. Το ισόγειο είναι {-r0['street_level_m']:.2f} m πάνω από τον δρόμο, οπότε το νερό μπαίνει μόνο στο υπόγειο, από τη ράμπα.",
+                  + f". Πάνω από τη βροχή σχεδιασμού του δικτύου ομβρίων ({rn['design_rain_mm_day']:.0f} mm) το νερό λιμνάζει στον δρόμο. Το ισόγειο είναι {-r0['street_level_m']:.2f} m πάνω από τον δρόμο, οπότε το νερό μπαίνει μόνο στο υπόγειο, από τη ράμπα." + (" Η ράμπα έχει ήδη κατώφλι και αυλάκι στην είσοδο, που κρατούν το νερό έξω." if "barriers" in r0.get("existing_mitigations", []) else ""),
                   f"There is no stream near the plot, so flooding from rain water in the street is examined. Rainfall per scenario comes from the site's annual maximum daily rainfall ({rn['source']}, Gumbel): "
                   + ", ".join(f"T={x['rain']['return_period_years']} y: {x['rain']['rain_mm_day']:.0f} mm" for x in fl["runs"].values())
-                  + f". Above the storm-drain design rainfall ({rn['design_rain_mm_day']:.0f} mm) water ponds in the street. The ground floor is {-r0['street_level_m']:.2f} m above the street, so water only enters the basement, over the ramp."))
+                  + f". Above the storm-drain design rainfall ({rn['design_rain_mm_day']:.0f} mm) water ponds in the street. The ground floor is {-r0['street_level_m']:.2f} m above the street, so water only enters the basement, over the ramp." + (" The ramp already has a threshold and a channel drain at its entrance, which keep the water out." if "barriers" in r0.get("existing_mitigations", []) else "")))
         rows = []
         for k in ("minor", "moderate", "severe"):
             r = fl["runs"][k]

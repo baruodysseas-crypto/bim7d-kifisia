@@ -644,7 +644,8 @@ def flood(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str, A
         rain = {"return_period_years": T, "rain_mm_day": rmm, "design_rain_mm_day": rl["design_mm"], "source": rl["source"]}
     depth = float(params.get("depth_m", sc["depth_m"]))
     vel = float(params.get("velocity_ms", sc["velocity_ms"]))
-    mit = [m for m in params.get("mitigations", []) if m in fz["mitigations"]]
+    existing = list((site or {}).get("existing_mitigations", []))      # already built (e.g. ramp threshold + channel drain)
+    mit = [m for m in dict.fromkeys(list(params.get("mitigations", [])) + existing) if m in fz["mitigations"]]
     d_eff = depth
     bf = mf = 1.0
     for m in mit:
@@ -708,7 +709,7 @@ def flood(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str, A
             "basement_flooded_m": round(max((sh[x["id"]] for x in project["storeys"] if x["elevation_m"] < 0), default=0.0), 2), "curve": curve, "element_damage": el_dmg, "mitigations": mit,
             "annual_probability": sc["annual_probability"], "replacement_value": round(av["total_replacement"]),
             "mechanism": "pluvial" if pluvial else ("fluvial" if site else "generic"), "rain": rain, "street_level_m": street,
-            "basement_inflow_m3": round(inflow_m3) if site else None,
+            "basement_inflow_m3": round(inflow_m3) if site else None, "existing_mitigations": existing,
             "model": ("Street ponding from site rainfall (Gumbel, ERA5) + basement inflow over the ramp crest (weir) + JRC depth–damage per storey" if pluvial else
                       "Depth–damage curve (JRC-type residential, Europe) per storey + basement flooding ramp + velocity check")}
 
@@ -788,7 +789,10 @@ def risk_summary(project: dict[str, Any], cost_res: dict[str, Any], quantities: 
         e0 = _eal(project, cost_res, kind, bp.get("mitigations", []), bp) * xf
         out["hazards"][kind] = round(e0)
         sect = {"seismic": hz["seismic"]["mitigations"], "fire_internal": hz["fire"]["internal"]["mitigations"], "wildfire": hz["fire"]["wildfire"]["mitigations"], "flood": hz["flood"]["mitigations"]}[kind]
+        built = (flood_site(project) or {}).get("existing_mitigations", []) if kind == "flood" else []
         for mid, m in sect.items():
+            if mid in built:
+                continue
             e1 = _eal(project, cost_res, kind, list(set(bp.get("mitigations", []) + [mid])), bp) * xf
             cost = mitigation_cost(project, quantities, kind, mid)
             ben = (e0 - e1) * ann
