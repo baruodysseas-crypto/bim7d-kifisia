@@ -992,6 +992,15 @@ def build(project: dict[str, Any], pstate: dict[str, Any], data: dict[str, Any],
         d.table([T("Υλικό / στοιχείο", "Material / element"), T("Όριο (kW/m²)", "Limit (kW/m²)"), T("Κατάσταση", "Status")], rows, [90, 35, 35])
 
         d.H2("Πλημμύρα", "Flood")
+        r0 = fl["runs"]["moderate"]
+        if r0.get("mechanism") == "pluvial":
+            rn = r0["rain"]
+            d.P(T(f"Δεν υπάρχει ρέμα κοντά στο οικόπεδο, οπότε εξετάζεται η πλημμύρα από νερά βροχής στον δρόμο. Η βροχή κάθε σεναρίου προκύπτει από τα ετήσια μέγιστα ημερήσιας βροχής της θέσης ({rn['source']}, Gumbel): "
+                  + ", ".join(f"T={x['rain']['return_period_years']} έτη: {x['rain']['rain_mm_day']:.0f} mm" for x in fl["runs"].values())
+                  + f". Πάνω από τη βροχή σχεδιασμού του δικτύου ομβρίων ({rn['design_rain_mm_day']:.0f} mm) το νερό λιμνάζει στον δρόμο. Το ισόγειο είναι {-r0['street_level_m']:.2f} m πάνω από τον δρόμο, οπότε το νερό μπαίνει μόνο στο υπόγειο, από τη ράμπα.",
+                  f"There is no stream near the plot, so flooding from rain water in the street is examined. Rainfall per scenario comes from the site's annual maximum daily rainfall ({rn['source']}, Gumbel): "
+                  + ", ".join(f"T={x['rain']['return_period_years']} y: {x['rain']['rain_mm_day']:.0f} mm" for x in fl["runs"].values())
+                  + f". Above the storm-drain design rainfall ({rn['design_rain_mm_day']:.0f} mm) water ponds in the street. The ground floor is {-r0['street_level_m']:.2f} m above the street, so water only enters the basement, over the ramp."))
         rows = []
         for k in ("minor", "moderate", "severe"):
             r = fl["runs"][k]

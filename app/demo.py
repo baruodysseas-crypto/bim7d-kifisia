@@ -25,7 +25,7 @@ from shapely.ops import linemerge, unary_union
 from . import fm, ingest, structural
 
 DATA = Path(__file__).parent / "data"
-DEMO_REV = 147
+DEMO_REV = 148
 
 # levels relative to the ground floor top (drawings: -2.00 / +1.00 / +4.05 / +7.10 / +10.30 / ridge +13.50)
 LEVELS = {"basement": -3.00, "ground": 0.0, "first": 3.05, "second": 6.10, "attic": 9.30, "roof": 12.50}
@@ -3141,6 +3141,8 @@ def build_project(project_id: str = "demo-kifisia") -> tuple[dict[str, Any], dic
             "structure": {"system": "RC frame with walls", "concrete": "C25/30", "steel": "B500C", "code": "EAK 2000/2003", "seismic_zone": "II",
                           "a_g": 0.24, "soil": "B", "T1": 0.15, "T2": 0.60, "gamma_I": 1.0, "q": 3.0, "theta": 1.0, "Tx": 0.40, "Ty": 0.40,
                           "beta0": 2.5, "Rd": 1.962, "code_level_default": "greek"},
+            "flood_site": {"street_level_m": -1.0, "near_watercourse": False, "basement_entry": "ramp",
+                           "source": "Τομές άδειας: ±0,00 = πεζοδρόμιο εισόδου, ισόγειο +1,00· χωρίς ρέμα κοντά στο οικόπεδο (εκτός ΖΔΥΚΠ)"},
             "structural": structural.load_demo(),
             "synthetic_geometry": True, "demo_rev": DEMO_REV, "walls_net_of_openings": True,
             "openings_source": "Κατόψεις Αρχιτεκτονικα.dxf / floor plans of the permit drawings (app/data/openings.json)",

@@ -495,6 +495,57 @@
     "mep_factor": 0.3,
     "cost_fixed": 9000.0
    }
+  },
+  "pluvial": {
+   "_note_el": "Πλημμύρα από νερά βροχής στον δρόμο (εκτός ζωνών ρεμάτων). Η βροχή κάθε σεναρίου προκύπτει από τα ετήσια μέγιστα ημερήσιας βροχής της θέσης (Gumbel). Πάνω από τη βροχή σχεδιασμού του δικτύου ομβρίων, η περίσσεια λιμνάζει στον δρόμο. Το νερό μπαίνει στο υπόγειο από τη ράμπα όταν ξεπεράσει το κατώφλι της (υπερχείλιση στέψης).",
+   "_note_en": "Flooding from rain water in the street (outside stream flood zones). Rainfall per scenario from the site's annual maximum daily rainfall (Gumbel). Above the storm-drain design rainfall the excess ponds in the street; water enters the basement over the ramp crest (weir flow).",
+   "return_period_years": {
+    "minor": 10,
+    "moderate": 50,
+    "severe": 200
+   },
+   "drain_design_T_years": 5,
+   "ponding_m_per_mm": 0.005,
+   "street_depth_max_m": 0.5,
+   "ramp_crest_m": 0.05,
+   "ramp_width_m": 3.5,
+   "weir_coeff": 1.7,
+   "inflow_duration_h": 0.25,
+   "rain_annual_max_mm_default": [
+    33,
+    48,
+    99,
+    28,
+    10,
+    51,
+    38,
+    44,
+    53,
+    31,
+    41,
+    34,
+    23,
+    17,
+    36,
+    74,
+    35,
+    25,
+    28,
+    38,
+    32,
+    39,
+    55,
+    50,
+    58,
+    40,
+    53,
+    32,
+    26,
+    62
+   ],
+   "rain_source_default": "ERA5 (Open-Meteo), Kifisia, 1996–2025",
+   "ramp_drain_m3s": 0.03,
+   "_note_inflow": "Διάρκεια αιχμής 15 min (καταιγίδα μικρής διάρκειας)· η εσχάρα στη βάση της ράμπας με την αντλία απομακρύνει 30 L/s."
   }
  },
  "site_exposure_default": {

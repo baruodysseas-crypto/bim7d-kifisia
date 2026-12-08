@@ -592,11 +592,56 @@ def wildfire(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str
 # ------------------------------------------------------------------------------------------------
 # FLOOD
 # ------------------------------------------------------------------------------------------------
+def flood_site(project: dict[str, Any]) -> dict[str, Any] | None:
+    """Site description for flooding: street level relative to the model's ±0 (ground-floor top), whether a watercourse /
+    mapped flood zone is near, and how the basement is entered. None = legacy generic model (depth above the ground floor)."""
+    return project.get("meta", {}).get("flood_site")
+
+
+def rain_return_levels(project: dict[str, Any]) -> dict[str, Any]:
+    """Gumbel (method of moments) fit to the site's annual maximum daily rainfall: live ERA5 years when fetched, else the
+    bundled 1996–2025 ERA5 series. Returns rainfall per return period used by the pluvial scenarios."""
+    pl = load()["flood"]["pluvial"]
+    am, src = None, pl["rain_source_default"]
+    cl = (project.get("live") or {}).get("climate") or {}
+    yrs = cl.get("years") or []
+    vals = [float(y["rain_max_day_mm"]) for y in yrs if y.get("rain_max_day_mm") is not None]
+    if len(vals) >= 10:
+        am, src = vals, f"ERA5 (Open-Meteo), {yrs[0].get('year', '')}–{yrs[-1].get('year', '')}"
+    if am is None:
+        am = [float(v) for v in pl["rain_annual_max_mm_default"]]
+    n = len(am)
+    m = sum(am) / n
+    sd = math.sqrt(sum((v - m) ** 2 for v in am) / (n - 1))
+    alpha = sd * math.sqrt(6) / math.pi
+    u = m - 0.5772 * alpha
+    q = lambda T: u - alpha * math.log(-math.log(1 - 1 / T))
+    return {"n_years": n, "mean_mm": round(m, 1), "gumbel_u": round(u, 2), "gumbel_alpha": round(alpha, 2), "source": src,
+            "design_mm": round(q(pl["drain_design_T_years"]), 1),
+            "levels": {k: {"T": T, "rain_mm": round(q(T), 1)} for k, T in pl["return_period_years"].items()}}
+
+
+def _pluvial_street_depth(rain_mm: float, design_mm: float) -> float:
+    pl = load()["flood"]["pluvial"]
+    return round(min(pl["street_depth_max_m"], max(0.0, rain_mm - design_mm) * pl["ponding_m_per_mm"]), 3)
+
+
 def flood(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str, Any]) -> dict[str, Any]:
     hz = load()
     fz = hz["flood"]
+    site = flood_site(project)
+    pluvial = bool(site) and not site.get("near_watercourse", False)
     sc_key = params.get("scenario", "moderate")
-    sc = fz["scenarios"].get(sc_key, fz["scenarios"]["moderate"])
+    sc = dict(fz["scenarios"].get(sc_key, fz["scenarios"]["moderate"]))
+    rain = None
+    if pluvial:
+        pl = fz["pluvial"]
+        rl = rain_return_levels(project)
+        T = pl["return_period_years"].get(sc_key, 50)
+        rmm = rl["levels"].get(sc_key, {"rain_mm": rl["design_mm"]})["rain_mm"]
+        sc.update({"depth_m": _pluvial_street_depth(rmm, rl["design_mm"]), "velocity_ms": 0.3, "annual_probability": round(1 / T, 5),
+                   "el": f"Νερά βροχής στον δρόμο (T={T} έτη, {rmm:.0f} mm/ημέρα)", "en": f"Street rain-water flooding (T={T} y, {rmm:.0f} mm/day)"})
+        rain = {"return_period_years": T, "rain_mm_day": rmm, "design_rain_mm_day": rl["design_mm"], "source": rl["source"]}
     depth = float(params.get("depth_m", sc["depth_m"]))
     vel = float(params.get("velocity_ms", sc["velocity_ms"]))
     mit = [m for m in params.get("mitigations", []) if m in fz["mitigations"]]
@@ -613,14 +658,26 @@ def flood(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str, A
     loss = 0.0
     storeys = []
     sh: dict[str, float] = {}
+    street = float(site.get("street_level_m", 0.0)) if site else 0.0     # street level in model coordinates (ground-floor top = 0)
+    areas = storey_areas(project)
+    inflow_m3 = 0.0
     for s in sorted(project["storeys"], key=lambda s: s["elevation_m"]):
         z0, hgt = s["elevation_m"], s["height_m"]
         if z0 < 0:
-            ramp = min(1.0, max(0.0, (d_eff - fz["basement_entry_threshold_m"]) / 0.5)) if d_eff > fz["basement_entry_threshold_m"] else 0.0
-            h = hgt * ramp
+            if site:                                            # water over the ramp crest for the inflow duration (broad-crested weir)
+                pl = fz["pluvial"]
+                hw = max(0.0, d_eff - pl["ramp_crest_m"])
+                q = max(0.0, pl["weir_coeff"] * pl["ramp_width_m"] * hw ** 1.5 - pl.get("ramp_drain_m3s", 0.0))
+                inflow_m3 = q * 3600 * pl["inflow_duration_h"]
+                h = min(hgt, inflow_m3 / max(areas.get(s["id"], 1.0), 1.0))
+                if d_eff + street > z0 + hgt:                   # street water above the basement ceiling: fully flooded
+                    h = hgt
+            else:
+                ramp = min(1.0, max(0.0, (d_eff - fz["basement_entry_threshold_m"]) / 0.5)) if d_eff > fz["basement_entry_threshold_m"] else 0.0
+                h = hgt * ramp
             fac = 0.6 * bf                                      # basement: car park & storage, lower finish value per m2
         else:
-            h = min(max(d_eff - z0, 0.0), hgt)
+            h = min(max(d_eff + street - z0, 0.0), hgt)     # street water reaches a floor only above its level
             fac = 1.0
         sh[s["id"]] = h
         r = min(1.0, _interp(fz["depth_damage"], h) * fz["contamination_factor"]) if h > 0 else 0.0
@@ -629,7 +686,7 @@ def flood(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str, A
         loss += l_s
         storeys.append({"id": s["id"], "name_el": s["name_el"], "name_en": s["name_en"], "water_depth_m": round(h, 2), "damage_ratio": round(r * fac, 3), "loss_eur": round(l_s)})
     struct_loss = 0.0
-    if vel >= fz["velocity_structural_threshold_ms"]:
+    if vel >= fz["velocity_structural_threshold_ms"] and not pluvial:
         struct_loss = av["structure"] * 0.02 * min(2.0, vel / fz["velocity_structural_threshold_ms"]) * (1 if d_eff > 0.2 else 0.0)
     total = loss + struct_loss
     max_h = max(sh.values()) if sh else 0.0
@@ -650,7 +707,10 @@ def flood(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str, A
             "loss_eur": round(total), "loss_structural_eur": round(struct_loss), "loss_ratio": round(total / av["total_replacement"], 4), "downtime_days": downtime,
             "basement_flooded_m": round(max((sh[x["id"]] for x in project["storeys"] if x["elevation_m"] < 0), default=0.0), 2), "curve": curve, "element_damage": el_dmg, "mitigations": mit,
             "annual_probability": sc["annual_probability"], "replacement_value": round(av["total_replacement"]),
-            "model": "Depth–damage curve (JRC-type residential, Europe) per storey + basement flooding ramp + velocity check"}
+            "mechanism": "pluvial" if pluvial else ("fluvial" if site else "generic"), "rain": rain, "street_level_m": street,
+            "basement_inflow_m3": round(inflow_m3) if site else None,
+            "model": ("Street ponding from site rainfall (Gumbel, ERA5) + basement inflow over the ramp crest (weir) + JRC depth–damage per storey" if pluvial else
+                      "Depth–damage curve (JRC-type residential, Europe) per storey + basement flooding ramp + velocity check")}
 
 
 def flood_all(project: dict[str, Any], cost_res: dict[str, Any], params: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -722,6 +782,9 @@ def risk_summary(project: dict[str, Any], cost_res: dict[str, Any], quantities: 
     for kind in ("seismic", "fire_internal", "wildfire", "flood"):
         bp = base_params.get(kind, {})
         xf = float(exp.get(kind, 1.0))
+        if kind == "flood" and flood_site(project) and "flood" not in (exposure or {}):
+            xf = 1.0                                            # the site is modelled explicitly (street level, watercourse, ramp)
+            out["exposure"]["flood"] = 1.0
         e0 = _eal(project, cost_res, kind, bp.get("mitigations", []), bp) * xf
         out["hazards"][kind] = round(e0)
         sect = {"seismic": hz["seismic"]["mitigations"], "fire_internal": hz["fire"]["internal"]["mitigations"], "wildfire": hz["fire"]["wildfire"]["mitigations"], "flood": hz["flood"]["mitigations"]}[kind]
