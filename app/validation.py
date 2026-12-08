@@ -93,9 +93,9 @@ def compare(project: dict[str, Any], q: dict[str, float], cost_res: dict[str, An
     rows.append(_row("5D", "Κόστος κατασκευής (καθαρό, χωρίς ΦΠΑ)", "Construction cost (net, excl. VAT)", round(cost_res["net"]), budget, "€",
                      "Προϋπολογισμός οικοδομικής άδειας " + str(permit.get("number", "")), "Budget of building permit " + str(permit.get("number", "")),
                      "Ο προϋπολογισμός της άδειας συντάσσεται συνήθως με ελάχιστες τιμές ανά m² (όπως το ελάχιστο κόστος της ΠΟΛ.1277/1994, βλ. επόμενη γραμμή) "
-                     "για τέλη και εισφορές, και όχι με τιμές αγοράς· το μοντέλο κοστολογεί ανά εργασία με το τιμολόγιο ΝΕΤ ΟΙΚ και τον δείκτη τιμών. Αναμένεται το μοντέλο να είναι υψηλότερο.",
+                     "για τέλη και εισφορές, και όχι με τιμές αγοράς· το μοντέλο κοστολογεί ανά εργασία με τιμές αγοράς της Αττικής και τους δείκτες τιμών. Αναμένεται το μοντέλο να είναι υψηλότερο.",
                      "The permit budget is usually drawn up with minimum prices per m² (such as the minimum cost of ΠΟΛ.1277/1994, next row) "
-                     "for fees and contributions, not with market prices; the model prices each work item with the NET OIK price book and the price index. The model is expected to be higher.", dec=0))
+                     "for fees and contributions, not with market prices; the model prices each work item with Attica market prices and the price indices. The model is expected to be higher.", dec=0))
     if budget:
         gfa = float(q.get("gfa_m2") or meta.get("gfa_m2") or 0)
         if gfa:

@@ -80,12 +80,6 @@
           "text": "ISO. (2011). ISO 15686-1:2011 Buildings and constructed assets – Service life planning – Part 1: General principles and framework. International Organization for Standardization."
         },
         {
-          "key": "NETOIK",
-          "used_el": "τιμολόγιο βάσης εργασιών",
-          "used_en": "base price book of the work items",
-          "text": "Υπουργείο Ανάπτυξης, Ανταγωνιστικότητας, Υποδομών, Μεταφορών και Δικτύων. (2013). Αναπροσαρμογή και συμπλήρωση Ενιαίων Τιμολογίων Έργων Οδοποιίας, Υδραυλικών, Λιμενικών, Οικοδομικών (ΝΕΤ ΟΙΚ), Πρασίνου και Η/Μ εργασιών (Απόφαση Δ11γ/ο/9/7/07.02.2013, ΦΕΚ Β΄ 363/19.02.2013· διορθώσεις Δ11γ/ο/3/20/20.03.2013, ΦΕΚ Β΄ 639/20.03.2013)."
-        },
-        {
           "key": "ELSTAT",
           "used_el": "δείκτες τιμών υλικών",
           "used_en": "material price indices",
